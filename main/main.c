@@ -12,13 +12,17 @@
 //
 // Рендер на AMOLED (CO5300, QSPI) поднят через официальный компонент
 // esp_lcd_co5300 (espressif/esp-iot-solution, его дефолтная init-
-// последовательность для этого контроллера - см. lcd_co5300.c) - этим шагом
-// проверяем только сам факт вывода на панель (заливка экрана цветами по
-// очереди), без UI/тача/LVGL.
+// последовательность для этого контроллера - см. lcd_co5300.c) - заливка
+// экрана цветами по очереди, без UI/LVGL.
+//
+// Тач (CST9217, на общей I2C-шине) поднят через официальный компонент
+// waveshare/esp_lcd_touch_cst9217 (см. touch_cst9217.c) - опрашивается чаще
+// остальных сенсоров (TOUCH_POLL_PERIOD_MS), печатается только по фронтам
+// нажатие/отпускание, без привязки к UI.
 //
 // Сознательно НЕ реализовано в этом проходе:
-//  - Тач (CST9217) и настоящий UI/LVGL - отдельные шаги после подтверждения,
-//    что сама панель откликается на базовую инициализацию.
+//  - Настоящий UI/LVGL - отдельный шаг после подтверждения, что рендер и тач
+//    по отдельности работают.
 //  - BLE GATT к приложению: формат сообщений не согласован (см. CLAUDE.md
 //    "Открытые вопросы").
 //  - AXP2101 (питание/заряд) и TCA9554 (экспандер прерываний): пока не нужны
@@ -37,7 +41,10 @@
 #include "imu_qmi8658.h"
 #include "lcd_co5300.h"
 #include "rtc_pcf85063.h"
+#include "touch_cst9217.h"
 
+#define TOUCH_POLL_PERIOD_MS  50
+#define SENSOR_PRINT_PERIOD_MS 1000
 #define LCD_TEST_COLOR_PERIOD_MS 3000
 
 static const uint16_t LCD_TEST_COLORS[] = {0xF800, 0x07E0, 0x001F, 0xFFFF, 0x0000}; // RGB565: red,green,blue,white,black
@@ -97,24 +104,37 @@ void app_main(void) {
         printf("# lcd: panel init ok, cycling test colors every %dms\n", LCD_TEST_COLOR_PERIOD_MS);
     }
 
+    esp_err_t touch_err = touch_cst9217_init();
+    if (touch_err != ESP_OK) {
+        printf("# touch: init failed (%s)\n", esp_err_to_name(touch_err));
+    } else {
+        printf("# touch: init ok, polling every %dms\n", TOUCH_POLL_PERIOD_MS);
+    }
+
     size_t lcd_color_index = 0;
     TickType_t next_lcd_color = xTaskGetTickCount();
+    TickType_t next_sensor_print = xTaskGetTickCount();
+    bool touch_was_pressed = false;
 
     for (;;) {
-        if (rtc_err == ESP_OK) {
-            rtc_time_t t;
-            if (rtc_pcf85063_get_time(&t) == ESP_OK) {
-                printf("# rtc: %04d-%02d-%02d %02d:%02d:%02d%s\n",
-                       t.year, t.month, t.day, t.hour, t.minute, t.second,
-                       t.clock_integrity_lost ? " (integrity lost - требует установки)" : "");
+        if ((int32_t)(xTaskGetTickCount() - next_sensor_print) >= 0) {
+            if (rtc_err == ESP_OK) {
+                rtc_time_t t;
+                if (rtc_pcf85063_get_time(&t) == ESP_OK) {
+                    printf("# rtc: %04d-%02d-%02d %02d:%02d:%02d%s\n",
+                           t.year, t.month, t.day, t.hour, t.minute, t.second,
+                           t.clock_integrity_lost ? " (integrity lost - требует установки)" : "");
+                }
             }
-        }
 
-        if (imu_err == ESP_OK) {
-            float roll, pitch;
-            if (imu_qmi8658_read_tilt(&roll, &pitch) == ESP_OK) {
-                printf("roll=%.1f pitch=%.1f\n", roll, pitch);
+            if (imu_err == ESP_OK) {
+                float roll, pitch;
+                if (imu_qmi8658_read_tilt(&roll, &pitch) == ESP_OK) {
+                    printf("roll=%.1f pitch=%.1f\n", roll, pitch);
+                }
             }
+
+            next_sensor_print = xTaskGetTickCount() + pdMS_TO_TICKS(SENSOR_PRINT_PERIOD_MS);
         }
 
         if (lcd_err == ESP_OK && (int32_t)(xTaskGetTickCount() - next_lcd_color) >= 0) {
@@ -124,6 +144,17 @@ void app_main(void) {
             next_lcd_color = xTaskGetTickCount() + pdMS_TO_TICKS(LCD_TEST_COLOR_PERIOD_MS);
         }
 
-        vTaskDelay(pdMS_TO_TICKS(1000));
+        if (touch_err == ESP_OK) {
+            uint16_t tx, ty;
+            bool pressed = touch_cst9217_read(&tx, &ty);
+            if (pressed && !touch_was_pressed) {
+                printf("# touch: down x=%u y=%u\n", tx, ty);
+            } else if (!pressed && touch_was_pressed) {
+                printf("# touch: up\n");
+            }
+            touch_was_pressed = pressed;
+        }
+
+        vTaskDelay(pdMS_TO_TICKS(TOUCH_POLL_PERIOD_MS));
     }
 }
