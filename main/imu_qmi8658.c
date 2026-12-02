@@ -17,6 +17,7 @@
 #define REG_CTRL1      0x02
 #define REG_CTRL2      0x03
 #define REG_CTRL7      0x08
+#define REG_STATUS0    0x2E
 #define REG_AX_L       0x35
 #define REG_RST_RESULT 0x4D
 #define REG_RESET      0x60
@@ -25,9 +26,11 @@
 #define RESET_CMD          0xB0
 #define RST_RESULT_OK      0x80
 #define RESET_TIMEOUT_MS   500
+#define DATA_READY_TIMEOUT_MS 100
 
 #define CTRL1_ADDR_AI_BIT (1 << 6)
 #define CTRL7_ACCEL_EN_BIT (1 << 0)
+#define STATUS0_ACCEL_DATA_READY (1 << 0)
 
 // ACC_RANGE_8G=2 (см. enum AccelRange у вендора); масштаб = 8g/32768.
 #define ACCEL_RANGE_CODE 2
@@ -99,6 +102,26 @@ esp_err_t imu_qmi8658_init(void) {
 }
 
 esp_err_t imu_qmi8658_read_tilt(float *roll_deg, float *pitch_deg) {
+    // ACC_ODR_LOWPOWER_21Hz - датчик измеряет с duty cycle, а не непрерывно:
+    // AX_L..AZ_H могут быть неполными/рваными, если прочитать их не в момент
+    // готовности. Ждём STATUS0_ACCEL_DATA_READY (см. getDataReady() в
+    // SensorQMI8658.hpp ASYNC_MODE, accel-only: readRegister(STATUS0) & 0x01).
+    TickType_t deadline = xTaskGetTickCount() + pdMS_TO_TICKS(DATA_READY_TIMEOUT_MS);
+    for (;;) {
+        uint8_t status = 0;
+        esp_err_t err = i2c_bus_read_regs(s_dev, REG_STATUS0, &status, 1);
+        if (err != ESP_OK) {
+            return err;
+        }
+        if (status & STATUS0_ACCEL_DATA_READY) {
+            break;
+        }
+        if (xTaskGetTickCount() >= deadline) {
+            return ESP_ERR_TIMEOUT;
+        }
+        vTaskDelay(pdMS_TO_TICKS(2));
+    }
+
     uint8_t buf[6];
     esp_err_t err = i2c_bus_read_regs(s_dev, REG_AX_L, buf, sizeof(buf));
     if (err != ESP_OK) {
