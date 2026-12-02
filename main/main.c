@@ -10,10 +10,15 @@
 // сообщений ESP-NOW"). Пока нет рендера, принятые данные просто печатаются в
 // консоль, как RTC/IMU.
 //
+// Рендер на AMOLED (CO5300, QSPI) поднят через официальный компонент
+// esp_lcd_co5300 (espressif/esp-iot-solution, его дефолтная init-
+// последовательность для этого контроллера - см. lcd_co5300.c) - этим шагом
+// проверяем только сам факт вывода на панель (заливка экрана цветами по
+// очереди), без UI/тача/LVGL.
+//
 // Сознательно НЕ реализовано в этом проходе:
-//  - Рендер на AMOLED (CO5300) и тач (CST9217): нужна точная последовательность
-//    инициализации панели/LVGL из BSP вендора, тут её переносить вслепую
-//    рискованно - лучше отдельным шагом со сверкой по вендорскому BSP.
+//  - Тач (CST9217) и настоящий UI/LVGL - отдельные шаги после подтверждения,
+//    что сама панель откликается на базовую инициализацию.
 //  - BLE GATT к приложению: формат сообщений не согласован (см. CLAUDE.md
 //    "Открытые вопросы").
 //  - AXP2101 (питание/заряд) и TCA9554 (экспандер прерываний): пока не нужны
@@ -30,7 +35,14 @@
 #include "espnow_link.h"
 #include "i2c_bus.h"
 #include "imu_qmi8658.h"
+#include "lcd_co5300.h"
 #include "rtc_pcf85063.h"
+
+#define LCD_TEST_COLOR_PERIOD_MS 3000
+
+static const uint16_t LCD_TEST_COLORS[] = {0xF800, 0x07E0, 0x001F, 0xFFFF, 0x0000}; // RGB565: red,green,blue,white,black
+static const char *const LCD_TEST_COLOR_NAMES[] = {"red", "green", "blue", "white", "black"};
+#define LCD_TEST_COLOR_COUNT (sizeof(LCD_TEST_COLORS) / sizeof(LCD_TEST_COLORS[0]))
 
 static void espnow_rx_cb(const uint8_t *data, size_t len) {
     if (len < 1) {
@@ -77,6 +89,17 @@ void app_main(void) {
         printf("# imu: init failed (%s)\n", esp_err_to_name(imu_err));
     }
 
+    esp_lcd_panel_handle_t lcd_panel = NULL;
+    esp_err_t lcd_err = lcd_co5300_init(&lcd_panel);
+    if (lcd_err != ESP_OK) {
+        printf("# lcd: init failed (%s)\n", esp_err_to_name(lcd_err));
+    } else {
+        printf("# lcd: panel init ok, cycling test colors every %dms\n", LCD_TEST_COLOR_PERIOD_MS);
+    }
+
+    size_t lcd_color_index = 0;
+    TickType_t next_lcd_color = xTaskGetTickCount();
+
     for (;;) {
         if (rtc_err == ESP_OK) {
             rtc_time_t t;
@@ -92,6 +115,13 @@ void app_main(void) {
             if (imu_qmi8658_read_tilt(&roll, &pitch) == ESP_OK) {
                 printf("roll=%.1f pitch=%.1f\n", roll, pitch);
             }
+        }
+
+        if (lcd_err == ESP_OK && (int32_t)(xTaskGetTickCount() - next_lcd_color) >= 0) {
+            esp_err_t fill_err = lcd_co5300_fill_color(lcd_panel, LCD_TEST_COLORS[lcd_color_index]);
+            printf("# lcd: fill %s (%s)\n", LCD_TEST_COLOR_NAMES[lcd_color_index], esp_err_to_name(fill_err));
+            lcd_color_index = (lcd_color_index + 1) % LCD_TEST_COLOR_COUNT;
+            next_lcd_color = xTaskGetTickCount() + pdMS_TO_TICKS(LCD_TEST_COLOR_PERIOD_MS);
         }
 
         vTaskDelay(pdMS_TO_TICKS(1000));
