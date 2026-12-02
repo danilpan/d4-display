@@ -1,0 +1,7 @@
+# Name,   Type, SubType, Offset,  Size, Flags
+# Как стандартный partitions_singleapp.csv из ESP-IDF, но factory увеличена
+# до почти всего флеша (2 МБ, см. CONFIG_ESPTOOLPY_FLASHSIZE) - LVGL не влез
+# в стандартный 1М. Без OTA, второй app-слот не нужен.
+nvs,      data, nvs,     ,        0x6000,
+phy_init, data, phy,     ,        0x1000,
+factory,  app,  factory, ,        0x1F0000,

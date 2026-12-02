@@ -3,3 +3,6 @@ dependencies:
     version: "^2.2.0"
   waveshare/esp_lcd_touch_cst9217:
     version: "^2.0.0"
+  lvgl/lvgl:
+    version: "9.4.*"
+    public: true

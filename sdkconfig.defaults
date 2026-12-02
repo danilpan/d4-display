@@ -1,2 +1,20 @@
 # ESP32-S3R8, USB Type-C -> нативный USB Serial/JTAG
 CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
+
+# LVGL не влезла в стандартную 1М factory-партицию - см. partitions.csv
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
+
+# Дефолтный стек таска main (3584 байт) переполняется при вызове
+# lv_timer_handler()/esp_lcd из app_main - LVGL+esp_lcd вместе требуют больше
+# стека, чем обычные периферийные вызовы.
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=12288
+
+# Дефолтный шрифт LVGL (Montserrat 14) слишком мелкий на панели 466x466.
+CONFIG_LV_FONT_MONTSERRAT_24=y
+CONFIG_LV_FONT_DEFAULT_MONTSERRAT_24=y
+
+# Встроенный LV_USE_BUILTIN_SPRINTF не поддерживает %f (lv_label_set_text_fmt
+# с float печатал буквально "f") - переключаем на libc (newlib уже умеет %f,
+# это видно по обычным printf в консоли).
+CONFIG_LV_USE_CLIB_SPRINTF=y

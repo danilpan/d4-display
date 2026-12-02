@@ -1,0 +1,104 @@
+#include "lv_port.h"
+#include "lcd_co5300.h"
+#include "touch_cst9217.h"
+
+#include <stdio.h>
+
+#include "esp_heap_caps.h"
+#include "esp_timer.h"
+#include "lvgl.h"
+
+#define LV_TICK_PERIOD_MS 5
+#define LV_BUF_LINES      80 // как LCD_DMA_CHUNK_LINES в lcd_co5300.c - единый буфер, без двойной буферизации
+
+static esp_lcd_panel_handle_t s_panel;
+
+static void tick_cb(void *arg) {
+    (void)arg;
+    lv_tick_inc(LV_TICK_PERIOD_MS);
+}
+
+static void flush_cb(lv_display_t *disp, const lv_area_t *area, uint8_t *px_map) {
+    (void)disp;
+    // lv_display_flush_ready() вызывается из color_trans_done_cb() ниже,
+    // когда DMA реально закончит читать px_map - не раньше (см. lv_port.h).
+    esp_lcd_panel_draw_bitmap(s_panel, area->x1, area->y1, area->x2 + 1, area->y2 + 1, px_map);
+}
+
+static bool color_trans_done_cb(esp_lcd_panel_io_handle_t io, esp_lcd_panel_io_event_data_t *edata, void *user_ctx) {
+    (void)io;
+    (void)edata;
+    lv_display_t *disp = (lv_display_t *)user_ctx;
+    lv_display_flush_ready(disp);
+    return false; // не нужно будить таск с более высоким приоритетом
+}
+
+static void touch_read_cb(lv_indev_t *indev, lv_indev_data_t *data) {
+    (void)indev;
+    static bool was_pressed = false;
+    uint16_t x, y;
+    bool pressed = touch_cst9217_read(&x, &y);
+
+    if (pressed) {
+        data->point.x = x;
+        data->point.y = y;
+        data->state = LV_INDEV_STATE_PRESSED;
+    } else {
+        data->state = LV_INDEV_STATE_RELEASED;
+    }
+
+    if (pressed && !was_pressed) {
+        printf("# touch: down x=%u y=%u\n", x, y);
+    } else if (!pressed && was_pressed) {
+        printf("# touch: up\n");
+    }
+    was_pressed = pressed;
+}
+
+esp_err_t lv_port_init(esp_lcd_panel_handle_t panel, esp_lcd_panel_io_handle_t io) {
+    s_panel = panel;
+    lv_init();
+
+    const esp_timer_create_args_t tick_timer_args = {
+        .callback = tick_cb,
+        .name = "lv_tick",
+    };
+    esp_timer_handle_t tick_timer = NULL;
+    esp_err_t err = esp_timer_create(&tick_timer_args, &tick_timer);
+    if (err != ESP_OK) {
+        return err;
+    }
+    err = esp_timer_start_periodic(tick_timer, (uint64_t)LV_TICK_PERIOD_MS * 1000ULL);
+    if (err != ESP_OK) {
+        return err;
+    }
+
+    lv_display_t *disp = lv_display_create(LCD_CO5300_H_RES, LCD_CO5300_V_RES);
+    if (disp == NULL) {
+        return ESP_ERR_NO_MEM;
+    }
+    size_t buf_size = (size_t)LCD_CO5300_H_RES * LV_BUF_LINES * sizeof(uint16_t);
+    void *buf = heap_caps_malloc(buf_size, MALLOC_CAP_DMA | MALLOC_CAP_8BIT);
+    if (buf == NULL) {
+        return ESP_ERR_NO_MEM;
+    }
+    lv_display_set_buffers(disp, buf, NULL, buf_size, LV_DISPLAY_RENDER_MODE_PARTIAL);
+    lv_display_set_flush_cb(disp, flush_cb);
+
+    const esp_lcd_panel_io_callbacks_t io_cbs = {
+        .on_color_trans_done = color_trans_done_cb,
+    };
+    err = esp_lcd_panel_io_register_event_callbacks(io, &io_cbs, disp);
+    if (err != ESP_OK) {
+        return err;
+    }
+
+    lv_indev_t *indev = lv_indev_create();
+    if (indev == NULL) {
+        return ESP_ERR_NO_MEM;
+    }
+    lv_indev_set_type(indev, LV_INDEV_TYPE_POINTER);
+    lv_indev_set_read_cb(indev, touch_read_cb);
+
+    return ESP_OK;
+}

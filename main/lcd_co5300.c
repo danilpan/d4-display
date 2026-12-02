@@ -13,7 +13,7 @@
 #define LCD_PCLK_HZ         (40 * 1000 * 1000)
 #define LCD_DMA_CHUNK_LINES 80 // как в примерах вендора/esp_lcd_co5300 - ограничивает размер DMA-буфера
 
-esp_err_t lcd_co5300_init(esp_lcd_panel_handle_t *out_panel) {
+esp_err_t lcd_co5300_init(esp_lcd_panel_handle_t *out_panel, esp_lcd_panel_io_handle_t *out_io) {
     spi_bus_config_t buscfg = CO5300_PANEL_BUS_QSPI_CONFIG(
         BOARD_LCD_PCLK_GPIO, BOARD_LCD_DATA0_GPIO, BOARD_LCD_DATA1_GPIO,
         BOARD_LCD_DATA2_GPIO, BOARD_LCD_DATA3_GPIO,
@@ -63,6 +63,7 @@ esp_err_t lcd_co5300_init(esp_lcd_panel_handle_t *out_panel) {
     }
 
     *out_panel = panel;
+    *out_io = io_handle;
     return ESP_OK;
 }
 
