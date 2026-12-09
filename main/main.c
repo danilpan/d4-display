@@ -14,10 +14,13 @@
 // waveshare/esp_lcd_touch_cst9217 (touch_cst9217.c). UI - LVGL9
 // (lv_port.c/ui.c): минимальный самодельный порт без esp-bsp/esp_lvgl_port
 // (CONFIG_LV_OS_NONE - LVGL не управляет своим потоком, lv_timer_handler()
-// вызывается из этого же цикла). espnow_rx_cb вызывается из контекста
-// Wi-Fi-таска, а не этого - поэтому телеметрия передаётся в UI через
-// критическую секцию (s_telemetry_lock), а не прямым вызовом ui_set_telemetry
-// из callback'а.
+// вызывается из этого же цикла). Первый реальный экран - аналоговый циферблат
+// (ui.c/clock_face.c), один из визуальных режимов DAO Motion (см. CLAUDE.md
+// "Данные"); переключение между режимами (4 угла подвески, Terrain Response,
+// крен/тангаж...) пока не реализовано.
+//
+// Телеметрия/DTC по ESP-NOW от узла пока только печатается в консоль
+// (espnow_rx_cb) - в UI ещё не выведена, экран с часами её не показывает.
 //
 // Сознательно НЕ реализовано в этом проходе:
 //  - BLE GATT к приложению: формат сообщений не согласован (см. CLAUDE.md
@@ -47,10 +50,6 @@
 #define LV_LOOP_PERIOD_MS       50
 #define SENSOR_PRINT_PERIOD_MS 1000
 
-static portMUX_TYPE s_telemetry_lock = portMUX_INITIALIZER_UNLOCKED;
-static d4_telemetry_msg_t s_latest_telemetry;
-static bool s_telemetry_pending = false;
-
 static void espnow_rx_cb(const uint8_t *data, size_t len) {
     if (len < 1) {
         return;
@@ -65,15 +64,6 @@ static void espnow_rx_cb(const uint8_t *data, size_t len) {
                t->seq, t->rpm, t->vehicle_speed_kmh, t->coolant_temp_c, t->intake_map_kpa,
                t->intake_air_temp_c, t->engine_load_pct, t->throttle_pos_pct,
                t->timing_advance_deg, t->vbat_v, t->dtc_count, t->valid_mask, t->flags);
-
-        // espnow_rx_cb идёт из контекста Wi-Fi-таска - LVGL трогаем только из
-        // app_main (CONFIG_LV_OS_NONE, нет встроенной блокировки), поэтому
-        // просто кэшируем снимок под критической секцией, а ui_set_telemetry
-        // вызывается ниже, в app_main.
-        portENTER_CRITICAL(&s_telemetry_lock);
-        s_latest_telemetry = *t;
-        s_telemetry_pending = true;
-        portEXIT_CRITICAL(&s_telemetry_lock);
     } else if (type == D4_MSG_DTC && len >= sizeof(d4_dtc_msg_t)) {
         const d4_dtc_msg_t *d = (const d4_dtc_msg_t *)data;
         if (d->count == 0) {
@@ -139,7 +129,7 @@ void app_main(void) {
                            t.year, t.month, t.day, t.hour, t.minute, t.second,
                            t.clock_integrity_lost ? " (integrity lost - требует установки)" : "");
                     if (ui_ok) {
-                        ui_set_time(t.year, t.month, t.day, t.hour, t.minute, t.second, t.clock_integrity_lost);
+                        ui_set_time(t.hour, t.minute, t.second, t.clock_integrity_lost);
                     }
                 }
             }
@@ -148,9 +138,6 @@ void app_main(void) {
                 float roll, pitch;
                 if (imu_qmi8658_read_tilt(&roll, &pitch) == ESP_OK) {
                     printf("roll=%.1f pitch=%.1f\n", roll, pitch);
-                    if (ui_ok) {
-                        ui_set_tilt(roll, pitch);
-                    }
                 }
             }
 
@@ -158,19 +145,6 @@ void app_main(void) {
         }
 
         if (ui_ok) {
-            d4_telemetry_msg_t telemetry_copy;
-            bool have_telemetry = false;
-            portENTER_CRITICAL(&s_telemetry_lock);
-            if (s_telemetry_pending) {
-                telemetry_copy = s_latest_telemetry;
-                s_telemetry_pending = false;
-                have_telemetry = true;
-            }
-            portEXIT_CRITICAL(&s_telemetry_lock);
-            if (have_telemetry) {
-                ui_set_telemetry(&telemetry_copy);
-            }
-
             lv_timer_handler();
         }
 
