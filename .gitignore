@@ -6,3 +6,8 @@ dependencies.lock
 .claude/
 .idea/
 .DS_Store
+
+# Сгенерирован из лицензионного шрифта EurostileLT-Bold (npx lv_font_conv,
+# команда и параметры - см. комментарий в clock_face.c) - сам шрифт
+# распространять нельзя, этот файл нужно сгенерировать локально перед сборкой.
+main/clock_font_eurostile_68.c

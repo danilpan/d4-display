@@ -18,3 +18,7 @@ CONFIG_LV_FONT_DEFAULT_MONTSERRAT_24=y
 # с float печатал буквально "f") - переключаем на libc (newlib уже умеет %f,
 # это видно по обычным printf в консоли).
 CONFIG_LV_USE_CLIB_SPRINTF=y
+
+# lv_font_conv по умолчанию жмёт битмапы (RLE) - без этой опции сжатые глифы
+# молча не рисуются (экран пустой, без ошибки). Нужно для clock_font_eurostile_68.c.
+CONFIG_LV_USE_FONT_COMPRESSED=y

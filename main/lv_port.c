@@ -20,6 +20,22 @@ static void tick_cb(void *arg) {
 
 static void flush_cb(lv_display_t *disp, const lv_area_t *area, uint8_t *px_map) {
     (void)disp;
+
+    // esp_lcd_co5300 не трогает data_endian (не читает это поле вообще) -
+    // панель ждёт RGB565 старшим байтом вперёд, а LVGL/наш буфер хранит его в
+    // естественном для ESP32 (little-endian) порядке. Без свопа серые тона
+    // уезжают в зелёный/голубой (R=G=B=0x2E превращается в ~(96,164,72) -
+    // заметно зелёный), а сглаженные края шрифта/линий дают розово-зелёную
+    // кайму - потому что полутона (не чистые 0x0000/0xFFFF) куда
+    // чувствительнее к перепутанным байтам, чем закрашенные области.
+    int32_t w = area->x2 - area->x1 + 1;
+    int32_t h = area->y2 - area->y1 + 1;
+    uint16_t *pixels = (uint16_t *)px_map;
+    size_t count = (size_t)w * (size_t)h;
+    for (size_t i = 0; i < count; i++) {
+        pixels[i] = __builtin_bswap16(pixels[i]);
+    }
+
     // lv_display_flush_ready() вызывается из color_trans_done_cb() ниже,
     // когда DMA реально закончит читать px_map - не раньше (см. lv_port.h).
     esp_lcd_panel_draw_bitmap(s_panel, area->x1, area->y1, area->x2 + 1, area->y2 + 1, px_map);
