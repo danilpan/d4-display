@@ -49,6 +49,16 @@ esp_err_t lcd_co5300_init(esp_lcd_panel_handle_t *out_panel, esp_lcd_panel_io_ha
         return err;
     }
 
+    // x_gap=6 - как в вендорском BSP (waveshare/esp32_s3_touch_amoled_1_75)
+    // для этой же панели. Без этого смещения правый край картинки уезжал в
+    // неверно адресуемую область GRAM контроллера - визуально выглядело как
+    // вертикальная зелёная полоска у правого края экрана (подтверждено: на
+    // вендорской прошивке с set_gap артефакта нет, на нашей без него - был).
+    err = esp_lcd_panel_set_gap(panel, 6, 0);
+    if (err != ESP_OK) {
+        return err;
+    }
+
     err = esp_lcd_panel_reset(panel);
     if (err != ESP_OK) {
         return err;
