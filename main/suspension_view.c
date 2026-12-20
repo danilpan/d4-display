@@ -20,6 +20,8 @@ extern const lv_font_t susp_font_17;
 #define COL_STROKE 0x8E88C9
 
 static lv_obj_t *s_value[4]; // FL, FR, RL, RR
+static float s_shown[4];     // что сейчас на экране (десятые мм, анимируется); NAN = "--"
+#define ANIM_MS 600
 
 // Фигура как в SVG: x/y/w/h - геометрия по центру обводки, а LVGL рисует
 // border внутрь, поэтому раздуваем на sw/2 с каждой стороны.
@@ -105,12 +107,37 @@ void suspension_view_create(lv_obj_t *parent, int page_index, int page_count) {
     }
 }
 
+static void show(int i) {
+    char b[8];
+    if (isnan(s_shown[i])) snprintf(b, sizeof b, "--");
+    else snprintf(b, sizeof b, "%d", (int)lroundf(s_shown[i]));
+    lv_label_set_text(s_value[i], b);
+}
+
+static void anim_cb(void *var, int32_t v) {
+    int i = (int)(intptr_t)var;
+    s_shown[i] = v / 10.0f;
+    show(i);
+}
+
+// Данные приходят раз в ~секунду - число не прыгает, а плавно "доезжает" до
+// нового значения (ease-out), чтобы экран выглядел живым.
 void suspension_view_set(float fl, float fr, float rl, float rr) {
     float v[4] = {fl, fr, rl, rr};
     for (int i = 0; i < 4; i++) {
-        char b[8];
-        if (isnan(v[i])) snprintf(b, sizeof b, "--");
-        else snprintf(b, sizeof b, "%d", (int)lroundf(v[i]));
-        lv_label_set_text(s_value[i], b);
+        lv_anim_delete((void *)(intptr_t)i, anim_cb);
+        if (isnan(v[i]) || isnan(s_shown[i])) {
+            s_shown[i] = v[i];
+            show(i);
+            continue;
+        }
+        lv_anim_t a;
+        lv_anim_init(&a);
+        lv_anim_set_var(&a, (void *)(intptr_t)i);
+        lv_anim_set_exec_cb(&a, anim_cb);
+        lv_anim_set_values(&a, (int32_t)lroundf(s_shown[i] * 10), (int32_t)lroundf(v[i] * 10));
+        lv_anim_set_duration(&a, ANIM_MS);
+        lv_anim_set_path_cb(&a, lv_anim_path_ease_out);
+        lv_anim_start(&a);
     }
 }

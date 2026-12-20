@@ -65,7 +65,7 @@
 #include "touch_cst9217.h"
 #include "ui.h"
 
-#define LV_LOOP_PERIOD_MS       50
+#define LV_LOOP_PERIOD_MS       10 // 50 мс давало потолок 20 кадров/с; сон ниже подстраивается под lv_timer_handler()
 #define SENSOR_PRINT_PERIOD_MS 1000
 #define ANTIBURN_PERIOD_MS     (5 * 60 * 1000) // см. CLAUDE.md "Режим стоянки дисплея" - pixel shift
 
@@ -224,10 +224,12 @@ void app_main(void) {
             ui_set_suspension(h[0], h[1], h[2], h[3]);
         }
 
+        uint32_t sleep_ms = LV_LOOP_PERIOD_MS;
         if (ui_ok) {
-            lv_timer_handler();
+            uint32_t next = lv_timer_handler(); // мс до ближайшего таймера/кадра
+            if (next < sleep_ms) sleep_ms = next < 1 ? 1 : next;
         }
 
-        vTaskDelay(pdMS_TO_TICKS(LV_LOOP_PERIOD_MS));
+        vTaskDelay(pdMS_TO_TICKS(sleep_ms) ? pdMS_TO_TICKS(sleep_ms) : 1);
     }
 }
