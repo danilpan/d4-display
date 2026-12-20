@@ -41,3 +41,6 @@ void ui_apply_config(const d4_config_t *cfg);
 // Код сопряжения BLE (passkey) поверх всего экрана - пока телефон привязывается.
 void ui_show_passkey(uint32_t code);
 void ui_hide_passkey(void);
+
+// Режим Terrain Response (байт 7 кадра 0x422); valid=false - нет данных.
+void ui_set_terrain(bool valid, uint8_t raw);

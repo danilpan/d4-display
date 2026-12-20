@@ -1,6 +1,7 @@
 #include "ui.h"
 #include "clock_face.h"
 #include "suspension_view.h"
+#include "terrain_view.h"
 #include "d4_config.h"
 #include "ble_link.h"
 #include <stdio.h>
@@ -15,8 +16,8 @@ static lv_obj_t *s_sync_label;
 // Реализованные виджеты (страницы). Новый виджет - добавить в IMPL_GAUGE[],
 // создать страницу в ui_init(). Какие из них показываются и в каком порядке -
 // решает конфигурация из приложения (ui_apply_config()).
-#define WIDGET_COUNT      1
-static const d4_gauge_t IMPL_GAUGE[WIDGET_COUNT] = {D4_GAUGE_SUSP_HEIGHT};
+#define WIDGET_COUNT      2
+static const d4_gauge_t IMPL_GAUGE[WIDGET_COUNT] = {D4_GAUGE_SUSP_HEIGHT, D4_GAUGE_TERRAIN};
 static uint8_t s_active[WIDGET_COUNT]; // индексы страниц включённых виджетов, в порядке показа
 static int s_active_n;
 #define SLIDE_MS          220
@@ -277,6 +278,8 @@ void ui_show_passkey(uint32_t code) {
 
 void ui_hide_passkey(void) { lv_obj_add_flag(s_passkey_overlay, LV_OBJ_FLAG_HIDDEN); }
 
+void ui_set_terrain(bool valid, uint8_t raw) { terrain_view_set(valid, raw); }
+
 void ui_set_suspension(float fl, float fr, float rl, float rr) {
     suspension_view_set(fl, fr, rl, rr);
 }
@@ -301,6 +304,8 @@ void ui_init(void) {
     s_widgets[0] = make_page(s_content);
     clock_face_create(s_clock_page);
     suspension_view_create(s_widgets[0]);
+    s_widgets[1] = make_page(s_content);
+    terrain_view_create(s_widgets[1]);
     suspension_view_set(NAN, NAN, NAN, NAN);
     dots_create(s_content); // поверх страниц
 

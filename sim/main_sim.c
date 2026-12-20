@@ -99,6 +99,16 @@ static void hud_update(const sim_telemetry_t *t) {
     lv_label_set_text(s_hud_label, buf);
 }
 
+// Строка режима из проигрывателя лога -> байт 7 кадра 0x422 (как в прошивке).
+static void apply_terrain(const char *t) {
+    static const struct { const char *n; uint8_t raw; } M[] = {
+        {"normal", 0x60}, {"snow", 0x61}, {"sand", 0x63}, {"mud", 0x64}, {"rocks", 0x6B}};
+    for (unsigned i = 0; i < sizeof(M) / sizeof(M[0]); i++) {
+        if (!strcmp(t, M[i].n)) { ui_set_terrain(true, M[i].raw); return; }
+    }
+    ui_set_terrain(false, 0);
+}
+
 int main(int argc, char **argv) {
     const char *doseq = NULL, *shot = NULL, *hud_shot = NULL, *feed = NULL;
     int page = 0, hh = -1, mm = -1, round = 0, port = 9999, verbose = 0;
@@ -151,6 +161,7 @@ int main(int argc, char **argv) {
     if (feed) telemetry_apply_line(&tel, feed);
     hud_update(&tel);
     ui_set_suspension(tel.fl, tel.fr, tel.rl, tel.rr);
+    apply_terrain(tel.terrain);
 
     time_t now = time(NULL);
     struct tm tmv;
@@ -167,7 +178,7 @@ int main(int argc, char **argv) {
     }
 
     if (shot) {
-        for (int i = 0; i < 5; i++) { lv_timer_handler(); SDL_Delay(5); }
+        for (int i = 0; i < 80; i++) { lv_timer_handler(); SDL_Delay(5); } // ~400 мс: дожидаемся анимации слайда
         int rc = write_ppm(shot, lv_display_get_screen_active(main_disp), W, H, round);
         if (!rc && hud_shot) rc = write_ppm(hud_shot, lv_display_get_screen_active(hud_disp), HUD_W, H, 0);
         return rc;
@@ -182,6 +193,7 @@ int main(int argc, char **argv) {
         if (fd >= 0 && telemetry_udp_poll(fd, &tel)) {
             hud_update(&tel);
             ui_set_suspension(tel.fl, tel.fr, tel.rl, tel.rr);
+    apply_terrain(tel.terrain);
             if (verbose)
                 fprintf(stderr, "t=%.1f rpm=%.0f coolant=%.0f oil=%.1f steer=%.1f fl=%.0f fr=%.0f rl=%.0f rr=%.0f terrain=%s gear=%s\n",
                         tel.t_log, tel.rpm, tel.coolant, tel.oil, tel.steer, tel.fl, tel.fr, tel.rl, tel.rr,

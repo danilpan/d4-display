@@ -12,3 +12,4 @@ dependencies.lock
 # распространять нельзя, этот файл нужно сгенерировать локально перед сборкой.
 main/clock_font_eurostile_68.c
 main/susp_font_*.c
+main/terrain_font_*.c

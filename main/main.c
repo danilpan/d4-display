@@ -77,6 +77,8 @@
 // читается в главном цикле - LVGL из коллбэка трогать нельзя.
 static volatile d4_suspension_msg_t s_susp_rx;
 static volatile bool s_susp_new;
+static volatile d4_terrain_msg_t s_terrain_rx;
+static volatile bool s_terrain_new;
 
 static d4_config_t s_cfg; // настройки из приложения (NVS), см. d4_config.h
 static bool s_ble_up;
@@ -133,6 +135,9 @@ static void espnow_rx_cb(const uint8_t *data, size_t len) {
     } else if (type == D4_MSG_SUSPENSION && len >= sizeof(d4_suspension_msg_t)) {
         memcpy((void *)&s_susp_rx, data, sizeof(d4_suspension_msg_t));
         s_susp_new = true;
+    } else if (type == D4_MSG_TERRAIN && len >= sizeof(d4_terrain_msg_t)) {
+        memcpy((void *)&s_terrain_rx, data, sizeof(d4_terrain_msg_t));
+        s_terrain_new = true;
     } else if (type == D4_MSG_DTC && len >= sizeof(d4_dtc_msg_t)) {
         const d4_dtc_msg_t *d = (const d4_dtc_msg_t *)data;
         if (d->count == 0) {
@@ -260,6 +265,13 @@ void app_main(void) {
                     printf("# touch: init failed (%s)\n", esp_err_to_name(touch_err));
                 }
             }
+        }
+
+        if (ui_ok && s_terrain_new) {
+            d4_terrain_msg_t t;
+            memcpy(&t, (const void *)&s_terrain_rx, sizeof(t));
+            s_terrain_new = false;
+            ui_set_terrain(t.valid != 0, t.raw);
         }
 
         if (ui_ok && s_susp_new) {
