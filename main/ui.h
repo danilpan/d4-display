@@ -1,6 +1,7 @@
 #pragma once
 
 #include <stdbool.h>
+#include "d4_config.h"
 
 // Первый реальный режим экрана - аналоговый циферблат (clock_face.h), первый
 // из визуальных режимов DAO Motion (см. CLAUDE.md «Данные»). Остальные режимы
@@ -32,3 +33,6 @@ void ui_gesture(ui_gesture_t g);
 
 // Высоты подвески по углам, мм; NAN - нет данных.
 void ui_set_suspension(float fl, float fr, float rl, float rr);
+
+// Применяет настройки из приложения: какие виджеты показывать и в каком порядке.
+void ui_apply_config(const d4_config_t *cfg);

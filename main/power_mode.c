@@ -40,7 +40,6 @@
 #define DEFAULT_PARK_PROTECT_HOURS 72
 
 #define MIN_BRIGHTNESS_PERCENT    10  // TODO: минимально читаемая на AMOLED, подобрать на столе
-#define DAY_BRIGHTNESS_PERCENT    100
 #define NIGHT_BRIGHTNESS_PERCENT  30  // TODO: подобрать на столе вместе с порогом оптопары подсветки
 
 #define NVS_NAMESPACE      "power_mode"
@@ -298,11 +297,22 @@ void power_mode_apply_preview_brightness(esp_lcd_panel_handle_t panel) {
     }
 }
 
+// Яркость, выбранная в приложении (дневная). Ночью (подсветка приборки
+// включена) - 30% от неё, но не ниже минимума.
+static volatile uint8_t s_user_brightness = 100;
+
+void power_mode_set_user_brightness(uint8_t percent) {
+    s_user_brightness = percent < 5 ? 5 : percent > 100 ? 100 : percent;
+}
+
 static void apply_backlight_policy(esp_lcd_panel_handle_t panel) {
     if (panel == NULL) {
         return;
     }
-    uint8_t percent = backlight_on() ? NIGHT_BRIGHTNESS_PERCENT : DAY_BRIGHTNESS_PERCENT;
+    uint8_t day = s_user_brightness;
+    uint8_t night = (uint8_t)(day * NIGHT_BRIGHTNESS_PERCENT / 100);
+    if (night < MIN_BRIGHTNESS_PERCENT) night = MIN_BRIGHTNESS_PERCENT;
+    uint8_t percent = backlight_on() ? night : day;
     esp_lcd_panel_co5300_set_brightness(panel, percent);
 }
 

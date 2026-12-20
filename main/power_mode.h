@@ -72,3 +72,6 @@ void power_mode_apply_preview_brightness(esp_lcd_panel_handle_t panel);
 // согласован). По умолчанию 72 часа.
 uint32_t power_mode_get_park_protect_hours(void);
 esp_err_t power_mode_set_park_protect_hours(uint32_t hours);
+
+// Дневная яркость из приложения, 5..100 %. Ночная считается от неё автоматически.
+void power_mode_set_user_brightness(uint8_t percent);

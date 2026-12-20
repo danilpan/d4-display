@@ -49,12 +49,15 @@
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
+#include <time.h>
 #include "esp_err.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "lvgl.h"
 
 #include "d4_protocol.h"
+#include "ble_link.h"
+#include "d4_config.h"
 #include "espnow_link.h"
 #include "health.h"
 #include "i2c_bus.h"
@@ -74,6 +77,39 @@
 // читается в главном цикле - LVGL из коллбэка трогать нельзя.
 static volatile d4_suspension_msg_t s_susp_rx;
 static volatile bool s_susp_new;
+
+static d4_config_t s_cfg; // настройки из приложения (NVS), см. d4_config.h
+static bool s_ble_up;
+
+// BLE поднимается только в полном режиме (зажигание вкл.): в стоянке радио выключено.
+static void start_ble(void) {
+    if (s_ble_up) return;
+    esp_err_t err = ble_link_init(&s_cfg);
+    printf("# ble: init %s\n", err == ESP_OK ? "ok" : esp_err_to_name(err));
+    s_ble_up = (err == ESP_OK);
+}
+
+// Применяет событие от приложения (вызывать из главного цикла - LVGL/I2C не потокобезопасны).
+static void handle_ble_event(const ble_link_evt_t *e, bool ui_ok, esp_err_t rtc_err) {
+    if (e->type == BLE_LINK_EVT_CONFIG) {
+        s_cfg = e->config;
+        power_mode_set_user_brightness(s_cfg.brightness);
+        if (ui_ok) ui_apply_config(&s_cfg);
+    } else if (e->type == BLE_LINK_EVT_SET_TIME) {
+        if (rtc_err != ESP_OK) {
+            printf("# ble: set_time ignored - RTC not available\n");
+            return;
+        }
+        time_t local = (time_t)(e->epoch + (int64_t)e->tz_offset_min * 60);
+        struct tm tm;
+        gmtime_r(&local, &tm);
+        rtc_time_t t = {.year = tm.tm_year + 1900, .month = tm.tm_mon + 1, .day = tm.tm_mday, .weekday = tm.tm_wday,
+                        .hour = tm.tm_hour, .minute = tm.tm_min, .second = tm.tm_sec};
+        esp_err_t err = rtc_pcf85063_set_time(&t);
+        printf("# ble: RTC set to %04d-%02d-%02d %02d:%02d:%02d (%s)\n", t.year, t.month, t.day, t.hour, t.minute,
+               t.second, err == ESP_OK ? "ok" : esp_err_to_name(err));
+    }
+}
 
 static void espnow_rx_cb(const uint8_t *data, size_t len) {
     if (len < 1) {
@@ -130,7 +166,12 @@ void app_main(void) {
         if (espnow_link_init(espnow_rx_cb) != ESP_OK) {
             printf("# espnow: init failed, continuing without it\n");
         }
+        d4_config_load(&s_cfg);
+        power_mode_set_user_brightness(s_cfg.brightness);
+        start_ble();
     } else {
+        d4_config_load(&s_cfg);
+        power_mode_set_user_brightness(s_cfg.brightness);
         printf("# power: PREVIEW - skipping ESP-NOW/touch init (ignition off)\n");
     }
 
@@ -158,6 +199,7 @@ void app_main(void) {
             printf("# lvgl: port init failed\n");
         } else {
             ui_init();
+            ui_apply_config(&s_cfg);
             ui_ok = true;
             printf("# lvgl: ui up (%s)\n", full ? "FULL" : "PREVIEW");
             if (!full) {
@@ -206,6 +248,7 @@ void app_main(void) {
             if (espnow_link_init(espnow_rx_cb) != ESP_OK) {
                 printf("# espnow: init failed, continuing without it\n");
             }
+            start_ble();
             if (touch_err != ESP_OK) {
                 touch_err = touch_cst9217_init();
                 if (touch_err != ESP_OK) {
@@ -223,6 +266,11 @@ void app_main(void) {
                 h[i] = (m.valid_mask & (1u << i)) ? m.height[i] : NAN;
             }
             ui_set_suspension(h[0], h[1], h[2], h[3]);
+        }
+
+        ble_link_evt_t be;
+        while (s_ble_up && ble_link_poll(&be)) {
+            handle_ble_event(&be, ui_ok, rtc_err);
         }
 
         health_tick(lv_port_flush_count());

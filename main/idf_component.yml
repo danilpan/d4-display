@@ -6,3 +6,5 @@ dependencies:
   lvgl/lvgl:
     version: "9.4.*"
     public: true
+  espressif/cjson:
+    version: "*"

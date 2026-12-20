@@ -1,6 +1,7 @@
 #include "ui.h"
 #include "clock_face.h"
 #include "suspension_view.h"
+#include "d4_config.h"
 #include <math.h>
 #include "lvgl.h"
 
@@ -9,7 +10,13 @@ static lv_obj_t *s_sync_label;
 // Навигация: часы - "домашний" экран. Двойной тап уходит в режим виджетов
 // (первый виджет) и обратно на часы; в режиме виджетов свайп влево/вправо
 // листает виджеты по кругу. На часах свайпы ничего не делают.
-#define WIDGET_COUNT      1 // сейчас: подвеска. Новый виджет - добавить в s_widgets[] и сюда
+// Реализованные виджеты (страницы). Новый виджет - добавить в IMPL_GAUGE[],
+// создать страницу в ui_init(). Какие из них показываются и в каком порядке -
+// решает конфигурация из приложения (ui_apply_config()).
+#define WIDGET_COUNT      1
+static const d4_gauge_t IMPL_GAUGE[WIDGET_COUNT] = {D4_GAUGE_SUSP_HEIGHT};
+static uint8_t s_active[WIDGET_COUNT]; // индексы страниц включённых виджетов, в порядке показа
+static int s_active_n;
 #define SLIDE_MS          220
 #define SCREEN_W          466
 
@@ -18,7 +25,7 @@ static lv_obj_t *s_dots_box;
 static lv_obj_t *s_clock_page;
 static lv_obj_t *s_widgets[WIDGET_COUNT];
 static bool s_in_widgets;
-static int s_cur_widget;
+static int s_cur_widget; // позиция в s_active[]
 
 static lv_obj_t *make_page(lv_obj_t *parent) {
     lv_obj_t *p = lv_obj_create(parent);
@@ -57,9 +64,14 @@ static void dots_update(void) {
     if (s_in_widgets) lv_obj_remove_flag(s_dots_box, LV_OBJ_FLAG_HIDDEN);
     else lv_obj_add_flag(s_dots_box, LV_OBJ_FLAG_HIDDEN);
     for (int i = 0; i < WIDGET_COUNT; i++) {
+        if (i >= s_active_n) {
+            lv_obj_add_flag(s_dots[i], LV_OBJ_FLAG_HIDDEN);
+            continue;
+        }
+        lv_obj_remove_flag(s_dots[i], LV_OBJ_FLAG_HIDDEN);
         int r = (i == s_cur_widget) ? 5 : 3;
         lv_obj_set_size(s_dots[i], r * 2, r * 2);
-        lv_obj_set_pos(s_dots[i], (int32_t)(233 + (i - (WIDGET_COUNT - 1) / 2.0f) * 13) - r, 424 - r);
+        lv_obj_set_pos(s_dots[i], (int32_t)(233 + (i - (s_active_n - 1) / 2.0f) * 13) - r, 424 - r);
         lv_obj_set_style_bg_opa(s_dots[i], i == s_cur_widget ? LV_OPA_COVER : (lv_opa_t)115, 0);
     }
 }
@@ -102,14 +114,14 @@ void ui_gesture(ui_gesture_t g) {
         if (s_in_widgets) {
             s_in_widgets = false;
             show_only(s_clock_page);
-        } else {
+        } else if (s_active_n > 0) { // нет включённых виджетов - остаёмся на часах
             s_in_widgets = true;
-            show_only(s_widgets[s_cur_widget]);
+            show_only(s_widgets[s_active[s_cur_widget]]);
         }
-    } else if (s_in_widgets && WIDGET_COUNT > 1) {
+    } else if (s_in_widgets && s_active_n > 1) {
         int dir = (g == UI_GESTURE_SWIPE_LEFT) ? +1 : -1; // свайп влево - следующий виджет
-        int next = (s_cur_widget + dir + WIDGET_COUNT) % WIDGET_COUNT;
-        slide(s_widgets[s_cur_widget], s_widgets[next], dir);
+        int next = (s_cur_widget + dir + s_active_n) % s_active_n;
+        slide(s_widgets[s_active[s_cur_widget]], s_widgets[s_active[next]], dir);
         s_cur_widget = next;
     }
     dots_update();
@@ -125,6 +137,32 @@ static void on_gesture(lv_event_t *e) {
     lv_dir_t d = lv_indev_get_gesture_dir(lv_indev_active());
     if (d == LV_DIR_LEFT) ui_gesture(UI_GESTURE_SWIPE_LEFT);
     else if (d == LV_DIR_RIGHT) ui_gesture(UI_GESTURE_SWIPE_RIGHT);
+}
+
+// Выбирает из конфигурации реализованные виджеты в заданном порядке
+// (нереализованные - расход топлива и т.п. - пропускаются, пока для них нет
+// страниц). Если открытый сейчас виджет выключили - возвращаемся на часы.
+void ui_apply_config(const d4_config_t *cfg) {
+    uint8_t prev_page = s_active_n > 0 ? s_active[s_cur_widget] : 0xFF;
+    s_active_n = 0;
+    for (int i = 0; i < cfg->gauge_count; i++) {
+        for (int w = 0; w < WIDGET_COUNT; w++) {
+            if (IMPL_GAUGE[w] == (d4_gauge_t)cfg->gauges[i]) s_active[s_active_n++] = (uint8_t)w;
+        }
+    }
+    s_cur_widget = 0;
+    for (int i = 0; i < s_active_n; i++) {
+        if (s_active[i] == prev_page) s_cur_widget = i; // остаёмся на том же виджете, если он ещё включён
+    }
+    if (s_in_widgets) {
+        if (s_active_n == 0) {
+            s_in_widgets = false;
+            show_only(s_clock_page);
+        } else {
+            show_only(s_widgets[s_active[s_cur_widget]]);
+        }
+    }
+    dots_update();
 }
 
 void ui_set_suspension(float fl, float fr, float rl, float rr) {
@@ -165,6 +203,8 @@ void ui_init(void) {
     lv_obj_add_event_cb(screen, on_double_click, LV_EVENT_DOUBLE_CLICKED, NULL);
     lv_obj_add_event_cb(screen, on_gesture, LV_EVENT_GESTURE, NULL);
     s_in_widgets = false;
+    for (int w = 0; w < WIDGET_COUNT; w++) s_active[w] = (uint8_t)w;
+    s_active_n = WIDGET_COUNT;
     show_only(s_clock_page);
     dots_update();
 }
