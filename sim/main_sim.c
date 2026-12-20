@@ -1,9 +1,13 @@
-// Настольный симулятор экрана часов. Окно 466x466 (SDL2) или, с --shot,
-// безоконный рендер одного кадра в PPM (для автоматической проверки/скриншотов).
+// Настольный симулятор экрана часов. Два окна: часы 466x466 (то, что видно на
+// панели) и справа служебная панель HUD со значениями, пришедшими из лога
+// (d4-sniffer/replay_log.py -> UDP 127.0.0.1:9999). HUD - только для
+// отладки симулятора, в прошивку не попадает.
 //
-//   ./d4_sim                       окно, время - системное
-//   ./d4_sim --time 10:08          окно, фиксированное время
-//   ./d4_sim --shot out.ppm [--time 10:08] [--round]
+//   ./d4_sim                              окна, время системное
+//   ./d4_sim --time 10:08 [--port 9999]
+//   ./d4_sim --shot out.ppm [--hud-shot hud.ppm] [--time 10:08] [--round]
+//            [--feed "rpm=1112 coolant=46 fl=15 gear=D"]    безоконный рендер
+//   ./d4_sim --verbose                    печатать принятые датаграммы
 //
 // --round: обнулить пиксели вне круга диаметром 466 (видимая область круглой
 // панели под куполом).
@@ -15,10 +19,12 @@
 #include <SDL2/SDL.h>
 
 #include "lvgl.h"
+#include "telemetry.h"
 #include "ui.h"
 
 #define W 466
 #define H 466
+#define HUD_W 320
 
 static uint32_t tick_cb(void) { return SDL_GetTicks(); }
 
@@ -27,22 +33,22 @@ static void nop_flush(lv_display_t *d, const lv_area_t *a, uint8_t *px) {
     lv_display_flush_ready(d);
 }
 
-static int write_ppm(const char *path, lv_obj_t *obj, int round) {
+static int write_ppm(const char *path, lv_obj_t *obj, int w, int h, int round) {
     lv_draw_buf_t *snap = lv_snapshot_take(obj, LV_COLOR_FORMAT_RGB565);
     if (!snap) { fprintf(stderr, "snapshot failed\n"); return 1; }
     FILE *f = fopen(path, "wb");
     if (!f) { perror(path); return 1; }
-    fprintf(f, "P6\n%d %d\n255\n", W, H);
-    for (int y = 0; y < H; y++) {
+    fprintf(f, "P6\n%d %d\n255\n", w, h);
+    for (int y = 0; y < h; y++) {
         const uint16_t *row = (const uint16_t *)((const uint8_t *)snap->data + (size_t)y * snap->header.stride);
-        for (int x = 0; x < W; x++) {
+        for (int x = 0; x < w; x++) {
             uint16_t p = row[x];
             uint8_t r = ((p >> 11) & 0x1F) * 255 / 31;
             uint8_t g = ((p >> 5) & 0x3F) * 255 / 63;
             uint8_t b = (p & 0x1F) * 255 / 31;
             if (round) {
-                int dx = x - W / 2, dy = y - H / 2;
-                if (dx * dx + dy * dy > (W / 2) * (W / 2)) r = g = b = 0;
+                int dx = x - w / 2, dy = y - h / 2;
+                if (dx * dx + dy * dy > (w / 2) * (w / 2)) r = g = b = 0;
             }
             fputc(r, f); fputc(g, f); fputc(b, f);
         }
@@ -52,46 +58,121 @@ static int write_ppm(const char *path, lv_obj_t *obj, int round) {
     return 0;
 }
 
+// ---- HUD ------------------------------------------------------------------
+
+static lv_obj_t *s_hud_label;
+
+static void hud_create(lv_display_t *hud) {
+    lv_obj_t *scr = lv_display_get_screen_active(hud);
+    lv_obj_set_style_bg_color(scr, lv_color_hex(0x101010), 0);
+    lv_obj_set_style_bg_opa(scr, LV_OPA_COVER, 0);
+    s_hud_label = lv_label_create(scr);
+    lv_obj_set_style_text_color(s_hud_label, lv_color_hex(0xDDDDDD), 0);
+    lv_obj_align(s_hud_label, LV_ALIGN_TOP_LEFT, 12, 12);
+    lv_label_set_text(s_hud_label, "waiting for data\nUDP :9999");
+}
+
+static int fmt_val(char *dst, size_t n, const char *name, float v, const char *fmt) {
+    if (isnan(v)) return snprintf(dst, n, "%-9s --\n", name);
+    char val[24];
+    snprintf(val, sizeof(val), fmt, v);
+    return snprintf(dst, n, "%-9s %s\n", name, val);
+}
+
+static void hud_update(const sim_telemetry_t *t) {
+    char buf[512];
+    size_t o = 0;
+    o += snprintf(buf + o, sizeof(buf) - o, "log t = %.1f s\n\n", t->t_log);
+    o += fmt_val(buf + o, sizeof(buf) - o, "RPM", t->rpm, "%.0f");
+    o += fmt_val(buf + o, sizeof(buf) - o, "coolant", t->coolant, "%.0f");
+    o += fmt_val(buf + o, sizeof(buf) - o, "speed", t->speed, "%.0f");
+    o += fmt_val(buf + o, sizeof(buf) - o, "oil", t->oil, "%.1f");
+    o += fmt_val(buf + o, sizeof(buf) - o, "steer", t->steer, "%.1f");
+    o += snprintf(buf + o, sizeof(buf) - o, "\nheight FL FR RL RR\n");
+    float h[4] = {t->fl, t->fr, t->rl, t->rr};
+    for (int i = 0; i < 4; i++) {
+        if (isnan(h[i])) o += snprintf(buf + o, sizeof(buf) - o, " --");
+        else o += snprintf(buf + o, sizeof(buf) - o, " %.0f", h[i]);
+    }
+    o += snprintf(buf + o, sizeof(buf) - o, "\n\nterrain  %s\ngear     %s\n",
+                  t->terrain[0] ? t->terrain : "--", t->gear[0] ? t->gear : "--");
+    lv_label_set_text(s_hud_label, buf);
+}
+
 int main(int argc, char **argv) {
-    const char *shot = NULL;
-    int hh = -1, mm = -1, round = 0;
+    const char *shot = NULL, *hud_shot = NULL, *feed = NULL;
+    int hh = -1, mm = -1, round = 0, port = 9999, verbose = 0;
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--shot") && i + 1 < argc) shot = argv[++i];
+        else if (!strcmp(argv[i], "--hud-shot") && i + 1 < argc) hud_shot = argv[++i];
+        else if (!strcmp(argv[i], "--feed") && i + 1 < argc) feed = argv[++i];
+        else if (!strcmp(argv[i], "--port") && i + 1 < argc) port = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--time") && i + 1 < argc) {
             if (sscanf(argv[++i], "%d:%d", &hh, &mm) != 2) { fprintf(stderr, "bad --time\n"); return 2; }
         } else if (!strcmp(argv[i], "--round")) round = 1;
-        else { fprintf(stderr, "usage: %s [--shot out.ppm] [--time HH:MM] [--round]\n", argv[0]); return 2; }
+        else if (!strcmp(argv[i], "--verbose")) verbose = 1;
+        else {
+            fprintf(stderr, "usage: %s [--shot out.ppm] [--hud-shot hud.ppm] [--feed \"k=v ...\"] [--time HH:MM] [--round] [--port N] [--verbose]\n", argv[0]);
+            return 2;
+        }
     }
 
     lv_init();
     lv_tick_set_cb(tick_cb);
 
+    lv_display_t *main_disp, *hud_disp;
     if (shot) {
-        static uint8_t buf[W * 40 * 2];
-        lv_display_t *d = lv_display_create(W, H);
-        lv_display_set_buffers(d, buf, NULL, sizeof(buf), LV_DISPLAY_RENDER_MODE_PARTIAL);
-        lv_display_set_flush_cb(d, nop_flush);
+        static uint8_t buf1[W * 40 * 2], buf2[HUD_W * 40 * 2];
+        main_disp = lv_display_create(W, H);
+        lv_display_set_buffers(main_disp, buf1, NULL, sizeof(buf1), LV_DISPLAY_RENDER_MODE_PARTIAL);
+        lv_display_set_flush_cb(main_disp, nop_flush);
+        hud_disp = lv_display_create(HUD_W, H);
+        lv_display_set_buffers(hud_disp, buf2, NULL, sizeof(buf2), LV_DISPLAY_RENDER_MODE_PARTIAL);
+        lv_display_set_flush_cb(hud_disp, nop_flush);
     } else {
-        lv_display_t *d = lv_sdl_window_create(W, H);
-        lv_sdl_window_set_title(d, "D4 clock simulator");
+        main_disp = lv_sdl_window_create(W, H);
+        lv_sdl_window_set_title(main_disp, "D4 clock simulator");
         lv_sdl_mouse_create();
+        hud_disp = lv_sdl_window_create(HUD_W, H);
+        lv_sdl_window_set_title(hud_disp, "D4 sim - HUD (log data)");
+        SDL_SetWindowPosition(lv_sdl_window_get_window(main_disp), 80, 120);
+        SDL_SetWindowPosition(lv_sdl_window_get_window(hud_disp), 80 + W + 20, 120);
     }
 
-    ui_init();
+    lv_display_set_default(main_disp);
+    ui_init(); // рисует на экране main_disp (через lv_screen_active())
+    hud_create(hud_disp);
+
+    sim_telemetry_t tel;
+    telemetry_reset(&tel);
+    if (feed) telemetry_apply_line(&tel, feed);
+    hud_update(&tel);
 
     time_t now = time(NULL);
     struct tm tmv;
     localtime_r(&now, &tmv);
-    int cur_h = hh >= 0 ? hh : tmv.tm_hour, cur_m = hh >= 0 ? mm : tmv.tm_min;
-    ui_set_time(cur_h, cur_m, tmv.tm_sec, false);
+    ui_set_time(hh >= 0 ? hh : tmv.tm_hour, hh >= 0 ? mm : tmv.tm_min, tmv.tm_sec, false);
 
     if (shot) {
         for (int i = 0; i < 5; i++) { lv_timer_handler(); SDL_Delay(5); }
-        return write_ppm(shot, lv_screen_active(), round);
+        int rc = write_ppm(shot, lv_display_get_screen_active(main_disp), W, H, round);
+        if (!rc && hud_shot) rc = write_ppm(hud_shot, lv_display_get_screen_active(hud_disp), HUD_W, H, 0);
+        return rc;
     }
+
+    int fd = telemetry_udp_open(port);
+    if (fd < 0) fprintf(stderr, "UDP :%d не открылся (порт занят?) - данные из лога не придут\n", port);
+    else fprintf(stderr, "слушаю UDP 127.0.0.1:%d\n", port);
 
     uint32_t last = 0;
     for (;;) {
+        if (fd >= 0 && telemetry_udp_poll(fd, &tel)) {
+            hud_update(&tel);
+            if (verbose)
+                fprintf(stderr, "t=%.1f rpm=%.0f coolant=%.0f oil=%.1f steer=%.1f fl=%.0f fr=%.0f rl=%.0f rr=%.0f terrain=%s gear=%s\n",
+                        tel.t_log, tel.rpm, tel.coolant, tel.oil, tel.steer, tel.fl, tel.fr, tel.rl, tel.rr,
+                        tel.terrain, tel.gear);
+        }
         lv_timer_handler();
         SDL_Delay(5);
         if (hh < 0 && SDL_GetTicks() - last > 1000) {

@@ -32,6 +32,7 @@ target_link_libraries(lvgl PUBLIC ${SDL_LIBS})
 set(MAIN ${CMAKE_CURRENT_SOURCE_DIR}/../main)
 add_executable(d4_sim
     main_sim.c
+    telemetry.c
     ${MAIN}/ui.c
     ${MAIN}/clock_face.c
     ${MAIN}/clock_font_eurostile_68.c)

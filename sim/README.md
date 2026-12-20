@@ -18,6 +18,20 @@
     sim/build/d4_sim --shot out.ppm --time 10:08 --round   # кадр без окна -> PPM
     sips -s format png out.ppm --out out.png  # PPM -> PNG (macOS)
 
+## Проигрыватель лога
+
+Симулятор слушает UDP 127.0.0.1:9999 и показывает пришедшие значения в **втором окне (HUD)**. Источник -
+`d4-sniffer/replay_log.py`, он декодирует лог сниффера (UDS-ответы и широковещательные кадры) и шлёт
+значения в темпе записи:
+
+    sim/build/d4_sim --verbose &
+    python3 ../d4-sniffer/replay_log.py ../d4-sniffer/d4_raw_2026-12-18_2.log --start 640 --end 810 --speed 5 --loop
+
+`replay_log.py --dump` печатает события без отправки. Формат датаграммы описан в шапке `replay_log.py`.
+Сейчас значения видны только в HUD: в `main/ui.c` пока нет приёма данных, экраны подвески/Terrain/руля
+ещё не нарисованы. HUD использует английские подписи - встроенный Montserrat не содержит кириллицы.
+Для проверки без окон: `--shot out.ppm --hud-shot hud.ppm --feed "rpm=1112 fl=15 gear=D"`.
+
 `--round` обнуляет пиксели вне круга диаметром 466 (видимая область под куполом).
 
 ## Важно
