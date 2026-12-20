@@ -100,10 +100,11 @@ static void hud_update(const sim_telemetry_t *t) {
 }
 
 int main(int argc, char **argv) {
-    const char *shot = NULL, *hud_shot = NULL, *feed = NULL;
+    const char *doseq = NULL, *shot = NULL, *hud_shot = NULL, *feed = NULL;
     int page = 0, hh = -1, mm = -1, round = 0, port = 9999, verbose = 0;
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--shot") && i + 1 < argc) shot = argv[++i];
+        else if (!strcmp(argv[i], "--do") && i + 1 < argc) doseq = argv[++i];
         else if (!strcmp(argv[i], "--hud-shot") && i + 1 < argc) hud_shot = argv[++i];
         else if (!strcmp(argv[i], "--feed") && i + 1 < argc) feed = argv[++i];
         else if (!strcmp(argv[i], "--port") && i + 1 < argc) port = atoi(argv[++i]);
@@ -143,7 +144,7 @@ int main(int argc, char **argv) {
     lv_display_set_default(main_disp);
     ui_init(); // рисует на экране main_disp (через lv_screen_active())
     hud_create(hud_disp);
-    ui_show_page(page);
+    if (page) ui_gesture(UI_GESTURE_DOUBLE_TAP); // --page 1 = сразу в виджеты
 
     sim_telemetry_t tel;
     telemetry_reset(&tel);
@@ -155,6 +156,13 @@ int main(int argc, char **argv) {
     struct tm tmv;
     localtime_r(&now, &tmv);
     ui_set_time(hh >= 0 ? hh : tmv.tm_hour, hh >= 0 ? mm : tmv.tm_min, tmv.tm_sec, false);
+
+    // --do "dlr": последовательность жестов (d=двойной тап, l/r=свайп) - проверка навигации без мыши
+    for (const char *c = doseq ? doseq : ""; *c; c++) {
+        if (*c == 'd') ui_gesture(UI_GESTURE_DOUBLE_TAP);
+        else if (*c == 'l') ui_gesture(UI_GESTURE_SWIPE_LEFT);
+        else if (*c == 'r') ui_gesture(UI_GESTURE_SWIPE_RIGHT);
+    }
 
     if (shot) {
         for (int i = 0; i < 5; i++) { lv_timer_handler(); SDL_Delay(5); }

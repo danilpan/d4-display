@@ -20,9 +20,15 @@ void ui_set_time(int hour, int minute, int second, bool integrity_lost);
 // цикла, не чаще - дёшево, но незаметный сдвиг не нужен делать на каждый кадр.
 void ui_antiburn_tick(void);
 
-// Страницы: 0 - часы, 1 - высота подвески (4 угла). Сейчас переключаются
-// тапом по экрану.
-void ui_show_page(int page);
+// Жесты (приходят от тача через LVGL, см. ui.c; вызываются и напрямую - для
+// симулятора/тестов). Часы - домашний экран: двойной тап переключает часы <->
+// виджеты, в режиме виджетов свайп влево/вправо листает виджеты.
+typedef enum {
+    UI_GESTURE_DOUBLE_TAP,
+    UI_GESTURE_SWIPE_LEFT,
+    UI_GESTURE_SWIPE_RIGHT,
+} ui_gesture_t;
+void ui_gesture(ui_gesture_t g);
 
 // Высоты подвески по углам, мм; NAN - нет данных.
 void ui_set_suspension(float fl, float fr, float rl, float rr);

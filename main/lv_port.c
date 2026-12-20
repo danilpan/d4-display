@@ -12,6 +12,9 @@
 #define LV_BUF_LINES      80 // как LCD_DMA_CHUNK_LINES в lcd_co5300.c - единый буфер, без двойной буферизации
 
 static esp_lcd_panel_handle_t s_panel;
+static volatile uint32_t s_flush_count;
+
+uint32_t lv_port_flush_count(void) { return s_flush_count; }
 
 static void tick_cb(void *arg) {
     (void)arg;
@@ -45,6 +48,7 @@ static bool color_trans_done_cb(esp_lcd_panel_io_handle_t io, esp_lcd_panel_io_e
     (void)io;
     (void)edata;
     lv_display_t *disp = (lv_display_t *)user_ctx;
+    s_flush_count++;
     lv_display_flush_ready(disp);
     return false; // не нужно будить таск с более высоким приоритетом
 }

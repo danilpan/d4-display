@@ -21,3 +21,6 @@
 // после него, иначе LVGL начнёт рендерить следующий кусок в тот же буфер,
 // пока DMA ещё читает из него предыдущий (рваная картинка на экране).
 esp_err_t lv_port_init(esp_lcd_panel_handle_t panel, esp_lcd_panel_io_handle_t io);
+
+// Сколько кусков (partial flush) отправлено на панель с запуска - для health.c.
+uint32_t lv_port_flush_count(void);

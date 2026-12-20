@@ -56,6 +56,7 @@
 
 #include "d4_protocol.h"
 #include "espnow_link.h"
+#include "health.h"
 #include "i2c_bus.h"
 #include "imu_qmi8658.h"
 #include "lcd_co5300.h"
@@ -223,6 +224,8 @@ void app_main(void) {
             }
             ui_set_suspension(h[0], h[1], h[2], h[3]);
         }
+
+        health_tick(lv_port_flush_count());
 
         uint32_t sleep_ms = LV_LOOP_PERIOD_MS;
         if (ui_ok) {
