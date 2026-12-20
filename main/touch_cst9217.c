@@ -31,6 +31,12 @@ esp_err_t touch_cst9217_init(void) {
 }
 
 bool touch_cst9217_read(uint16_t *x, uint16_t *y) {
+    if (s_touch == NULL) {
+        // Тач не инициализирован (ошибка на старте либо PREVIEW-режим, см.
+        // power_mode.h - в нём touch_cst9217_init() сознательно не
+        // вызывается) - lv_port.c всё равно опрашивает indev каждый кадр.
+        return false;
+    }
     esp_lcd_touch_read_data(s_touch);
     esp_lcd_touch_point_data_t point;
     uint8_t count = 0;

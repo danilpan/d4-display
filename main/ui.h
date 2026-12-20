@@ -13,3 +13,16 @@
 void ui_init(void);
 
 void ui_set_time(int hour, int minute, int second, bool integrity_lost);
+
+// Сдвигает всё содержимое экрана на несколько пикселей по небольшому циклу
+// позиций - защита AMOLED от выгорания (см. CLAUDE.md "Режим стоянки
+// дисплея", "pixel shift"). Вызывать раз в несколько минут из основного
+// цикла, не чаще - дёшево, но незаметный сдвиг не нужен делать на каждый кадр.
+void ui_antiburn_tick(void);
+
+// Страницы: 0 - часы, 1 - высота подвески (4 угла). Сейчас переключаются
+// тапом по экрану.
+void ui_show_page(int page);
+
+// Высоты подвески по углам, мм; NAN - нет данных.
+void ui_set_suspension(float fl, float fr, float rl, float rr);

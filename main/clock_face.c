@@ -36,8 +36,8 @@
 // Шрифт лицензионный (EurostileLT-Bold) - сам .ttf и сконвертированный из
 // него clock_font_eurostile_68.c в git не попадают (см. .gitignore), генерить
 // локально перед сборкой:
-//   npx lv_font_conv --font eurostile-lt-bold.ttf --size 68 --bpp 4 --format lvgl \
-//     --range 0x30-0x39 --lv-include lvgl.h -o main/clock_font_eurostile_68.c \
+//   npx lv_font_conv --font eurostile-lt-bold.ttf --size 68 --bpp 4 --format lvgl
+//     --range 0x30-0x39 --lv-include lvgl.h -o main/clock_font_eurostile_68.c
 //     --lv-font-name clock_font_eurostile_68
 extern const lv_font_t clock_font_eurostile_68;
 

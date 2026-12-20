@@ -19,6 +19,15 @@
 // "Данные"); переключение между режимами (4 угла подвески, Terrain Response,
 // крен/тангаж...) пока не реализовано.
 //
+// Режим стоянки (power_mode.h, см. CLAUDE.md "Режим стоянки дисплея") решает
+// до какой глубины инициализировать периферию на этом запуске: FULL (зажигание
+// вкл.) поднимает всё как раньше; PREVIEW (разбужено движением на стоянке)
+// поднимает только LCD/UI на минимальной яркости, без ESP-NOW/тача - до
+// события "зажигание включилось" или истечения окна предпросмотра
+// power_mode_decide_boot() сама решает, что из этого показывать, а когда
+// нечего показывать - уходит в глубокий сон и не возвращается вовсе
+// (app_main в этом случае не продолжает выполняться на этом запуске).
+//
 // Телеметрия/DTC по ESP-NOW от узла пока только печатается в консоль
 // (espnow_rx_cb) - в UI ещё не выведена, экран с часами её не показывает.
 //
@@ -27,9 +36,17 @@
 //    "Открытые вопросы").
 //  - AXP2101 (питание/заряд) и TCA9554 (экспандер прерываний): пока не нужны
 //    для вывода крена/тангажа и времени, добавить при необходимости кнопок/IRQ.
+//    В частности, AXP2101 НЕ отключает питание RTC/IMU/тача на время
+//    глубокого сна (см. CLAUDE.md "Режим стоянки дисплея" - "AXP2101:
+//    проверить...") - реальный ток в сне будет выше целевого ~1 мА, пока не
+//    замерено и не сделано.
 //  - Приём времени от телефона/CAN (RTC читается, но не устанавливается -
 //    пока нет источника достоверного времени).
+//  - Пробуждение касанием экрана из глубокого сна (см. CLAUDE.md - "желательно,
+//    если тач умеет будить из сна" - не проверено, какой режим энергосбережения
+//    поддерживает CST9217, вслепую не реализовывали).
 
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 #include "esp_err.h"
@@ -43,12 +60,19 @@
 #include "imu_qmi8658.h"
 #include "lcd_co5300.h"
 #include "lv_port.h"
+#include "power_mode.h"
 #include "rtc_pcf85063.h"
 #include "touch_cst9217.h"
 #include "ui.h"
 
 #define LV_LOOP_PERIOD_MS       50
 #define SENSOR_PRINT_PERIOD_MS 1000
+#define ANTIBURN_PERIOD_MS     (5 * 60 * 1000) // см. CLAUDE.md "Режим стоянки дисплея" - pixel shift
+
+// Последний снимок высот от узла. Пишется из ESP-NOW-коллбэка (wifi-таск),
+// читается в главном цикле - LVGL из коллбэка трогать нельзя.
+static volatile d4_suspension_msg_t s_susp_rx;
+static volatile bool s_susp_new;
 
 static void espnow_rx_cb(const uint8_t *data, size_t len) {
     if (len < 1) {
@@ -64,6 +88,9 @@ static void espnow_rx_cb(const uint8_t *data, size_t len) {
                t->seq, t->rpm, t->vehicle_speed_kmh, t->coolant_temp_c, t->intake_map_kpa,
                t->intake_air_temp_c, t->engine_load_pct, t->throttle_pos_pct,
                t->timing_advance_deg, t->vbat_v, t->dtc_count, t->valid_mask, t->flags);
+    } else if (type == D4_MSG_SUSPENSION && len >= sizeof(d4_suspension_msg_t)) {
+        memcpy((void *)&s_susp_rx, data, sizeof(d4_suspension_msg_t));
+        s_susp_new = true;
     } else if (type == D4_MSG_DTC && len >= sizeof(d4_dtc_msg_t)) {
         const d4_dtc_msg_t *d = (const d4_dtc_msg_t *)data;
         if (d->count == 0) {
@@ -79,9 +106,7 @@ static void espnow_rx_cb(const uint8_t *data, size_t len) {
 void app_main(void) {
     printf("# D4 display v0.1 starting...\n");
 
-    if (espnow_link_init(espnow_rx_cb) != ESP_OK) {
-        printf("# espnow: init failed, continuing without it\n");
-    }
+    power_mode_gpio_init();
 
     ESP_ERROR_CHECK(i2c_bus_init());
 
@@ -95,6 +120,19 @@ void app_main(void) {
         printf("# imu: init failed (%s)\n", esp_err_to_name(imu_err));
     }
 
+    // Может не вернуться вовсе - если ничего показывать не нужно, сама
+    // уходит в esp_deep_sleep_start() (см. power_mode.h).
+    power_mode_t mode = power_mode_decide_boot();
+    bool full = (mode == POWER_MODE_FULL);
+
+    if (full) {
+        if (espnow_link_init(espnow_rx_cb) != ESP_OK) {
+            printf("# espnow: init failed, continuing without it\n");
+        }
+    } else {
+        printf("# power: PREVIEW - skipping ESP-NOW/touch init (ignition off)\n");
+    }
+
     esp_lcd_panel_handle_t lcd_panel = NULL;
     esp_lcd_panel_io_handle_t lcd_io = NULL;
     esp_err_t lcd_err = lcd_co5300_init(&lcd_panel, &lcd_io);
@@ -102,9 +140,15 @@ void app_main(void) {
         printf("# lcd: init failed (%s)\n", esp_err_to_name(lcd_err));
     }
 
-    esp_err_t touch_err = touch_cst9217_init();
-    if (touch_err != ESP_OK) {
-        printf("# touch: init failed (%s)\n", esp_err_to_name(touch_err));
+    // В PREVIEW тач не нужен (нет взаимодействия, только показать часы) -
+    // не поднимаем, чтобы быстрее вернуться в сон. Если зажигание включат
+    // во время PREVIEW, main-loop ниже поднимет его при переходе в FULL.
+    esp_err_t touch_err = ESP_ERR_NOT_FINISHED;
+    if (full) {
+        touch_err = touch_cst9217_init();
+        if (touch_err != ESP_OK) {
+            printf("# touch: init failed (%s)\n", esp_err_to_name(touch_err));
+        }
     }
 
     bool ui_ok = false;
@@ -114,11 +158,15 @@ void app_main(void) {
         } else {
             ui_init();
             ui_ok = true;
-            printf("# lvgl: ui up\n");
+            printf("# lvgl: ui up (%s)\n", full ? "FULL" : "PREVIEW");
+            if (!full) {
+                power_mode_apply_preview_brightness(lcd_panel);
+            }
         }
     }
 
     TickType_t next_sensor_print = xTaskGetTickCount();
+    TickType_t next_antiburn = xTaskGetTickCount() + pdMS_TO_TICKS(ANTIBURN_PERIOD_MS);
 
     for (;;) {
         if ((int32_t)(xTaskGetTickCount() - next_sensor_print) >= 0) {
@@ -142,6 +190,38 @@ void app_main(void) {
             }
 
             next_sensor_print = xTaskGetTickCount() + pdMS_TO_TICKS(SENSOR_PRINT_PERIOD_MS);
+        }
+
+        if (ui_ok && (int32_t)(xTaskGetTickCount() - next_antiburn) >= 0) {
+            ui_antiburn_tick();
+            next_antiburn = xTaskGetTickCount() + pdMS_TO_TICKS(ANTIBURN_PERIOD_MS);
+        }
+
+        // Следит за зажиганием/окном предпросмотра. Когда пора спать - сама
+        // гасит панель и уходит в esp_deep_sleep_start(), не возвращается.
+        power_mode_step_t step = power_mode_loop_step(&mode, lcd_panel);
+        if (step == POWER_MODE_STEP_PROMOTE_TO_FULL) {
+            full = true;
+            if (espnow_link_init(espnow_rx_cb) != ESP_OK) {
+                printf("# espnow: init failed, continuing without it\n");
+            }
+            if (touch_err != ESP_OK) {
+                touch_err = touch_cst9217_init();
+                if (touch_err != ESP_OK) {
+                    printf("# touch: init failed (%s)\n", esp_err_to_name(touch_err));
+                }
+            }
+        }
+
+        if (ui_ok && s_susp_new) {
+            d4_suspension_msg_t m;
+            memcpy(&m, (const void *)&s_susp_rx, sizeof(m));
+            s_susp_new = false;
+            float h[4];
+            for (int i = 0; i < 4; i++) {
+                h[i] = (m.valid_mask & (1u << i)) ? m.height[i] : NAN;
+            }
+            ui_set_suspension(h[0], h[1], h[2], h[3]);
         }
 
         if (ui_ok) {

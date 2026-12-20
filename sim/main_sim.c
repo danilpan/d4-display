@@ -101,7 +101,7 @@ static void hud_update(const sim_telemetry_t *t) {
 
 int main(int argc, char **argv) {
     const char *shot = NULL, *hud_shot = NULL, *feed = NULL;
-    int hh = -1, mm = -1, round = 0, port = 9999, verbose = 0;
+    int page = 0, hh = -1, mm = -1, round = 0, port = 9999, verbose = 0;
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--shot") && i + 1 < argc) shot = argv[++i];
         else if (!strcmp(argv[i], "--hud-shot") && i + 1 < argc) hud_shot = argv[++i];
@@ -109,10 +109,11 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "--port") && i + 1 < argc) port = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--time") && i + 1 < argc) {
             if (sscanf(argv[++i], "%d:%d", &hh, &mm) != 2) { fprintf(stderr, "bad --time\n"); return 2; }
-        } else if (!strcmp(argv[i], "--round")) round = 1;
+        } else if (!strcmp(argv[i], "--page") && i + 1 < argc) page = atoi(argv[++i]);
+        else if (!strcmp(argv[i], "--round")) round = 1;
         else if (!strcmp(argv[i], "--verbose")) verbose = 1;
         else {
-            fprintf(stderr, "usage: %s [--shot out.ppm] [--hud-shot hud.ppm] [--feed \"k=v ...\"] [--time HH:MM] [--round] [--port N] [--verbose]\n", argv[0]);
+            fprintf(stderr, "usage: %s [--shot out.ppm] [--hud-shot hud.ppm] [--feed \"k=v ...\"] [--page N] [--time HH:MM] [--round] [--port N] [--verbose]\n", argv[0]);
             return 2;
         }
     }
@@ -142,11 +143,13 @@ int main(int argc, char **argv) {
     lv_display_set_default(main_disp);
     ui_init(); // рисует на экране main_disp (через lv_screen_active())
     hud_create(hud_disp);
+    ui_show_page(page);
 
     sim_telemetry_t tel;
     telemetry_reset(&tel);
     if (feed) telemetry_apply_line(&tel, feed);
     hud_update(&tel);
+    ui_set_suspension(tel.fl, tel.fr, tel.rl, tel.rr);
 
     time_t now = time(NULL);
     struct tm tmv;
@@ -168,6 +171,7 @@ int main(int argc, char **argv) {
     for (;;) {
         if (fd >= 0 && telemetry_udp_poll(fd, &tel)) {
             hud_update(&tel);
+            ui_set_suspension(tel.fl, tel.fr, tel.rl, tel.rr);
             if (verbose)
                 fprintf(stderr, "t=%.1f rpm=%.0f coolant=%.0f oil=%.1f steer=%.1f fl=%.0f fr=%.0f rl=%.0f rr=%.0f terrain=%s gear=%s\n",
                         tel.t_log, tel.rpm, tel.coolant, tel.oil, tel.steer, tel.fl, tel.fr, tel.rl, tel.rr,

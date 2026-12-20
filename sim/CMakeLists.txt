@@ -35,6 +35,11 @@ add_executable(d4_sim
     telemetry.c
     ${MAIN}/ui.c
     ${MAIN}/clock_face.c
+    ${MAIN}/suspension_view.c
+    ${MAIN}/susp_topo.c
+    ${MAIN}/susp_font_50.c
+    ${MAIN}/susp_font_30.c
+    ${MAIN}/susp_font_17.c
     ${MAIN}/clock_font_eurostile_68.c)
 target_include_directories(d4_sim PRIVATE ${MAIN})
 target_link_libraries(d4_sim PRIVATE lvgl)
