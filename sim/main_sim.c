@@ -110,7 +110,7 @@ static void apply_terrain(const char *t) {
 }
 
 int main(int argc, char **argv) {
-    const char *doseq = NULL, *shot = NULL, *hud_shot = NULL, *feed = NULL;
+    int fahrenheit = 0; const char *doseq = NULL, *shot = NULL, *hud_shot = NULL, *feed = NULL;
     int page = 0, hh = -1, mm = -1, round = 0, port = 9999, verbose = 0;
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--shot") && i + 1 < argc) shot = argv[++i];
@@ -121,6 +121,7 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "--time") && i + 1 < argc) {
             if (sscanf(argv[++i], "%d:%d", &hh, &mm) != 2) { fprintf(stderr, "bad --time\n"); return 2; }
         } else if (!strcmp(argv[i], "--page") && i + 1 < argc) page = atoi(argv[++i]);
+        else if (!strcmp(argv[i], "--fahrenheit")) fahrenheit = 1;
         else if (!strcmp(argv[i], "--round")) round = 1;
         else if (!strcmp(argv[i], "--verbose")) verbose = 1;
         else {
@@ -162,11 +163,18 @@ int main(int argc, char **argv) {
     hud_update(&tel);
     ui_set_suspension(tel.fl, tel.fr, tel.rl, tel.rr);
     apply_terrain(tel.terrain);
+    ui_set_trans_temp(!isnan(tel.trans), tel.trans);
 
     time_t now = time(NULL);
     struct tm tmv;
     localtime_r(&now, &tmv);
     ui_set_time(hh >= 0 ? hh : tmv.tm_hour, hh >= 0 ? mm : tmv.tm_min, tmv.tm_sec, false);
+
+    if (fahrenheit) {
+        d4_config_t c = {.gauge_count = D4_GAUGE_COUNT, .temp_unit = D4_TEMP_F, .brightness = 80};
+        for (int i = 0; i < D4_GAUGE_COUNT; i++) c.gauges[i] = (uint8_t)i;
+        ui_apply_config(&c);
+    }
 
     // --do "dlr": последовательность жестов (d=двойной тап, l/r=свайп) - проверка навигации без мыши
     for (const char *c = doseq ? doseq : ""; *c; c++) {
@@ -194,6 +202,7 @@ int main(int argc, char **argv) {
             hud_update(&tel);
             ui_set_suspension(tel.fl, tel.fr, tel.rl, tel.rr);
     apply_terrain(tel.terrain);
+    ui_set_trans_temp(!isnan(tel.trans), tel.trans);
             if (verbose)
                 fprintf(stderr, "t=%.1f rpm=%.0f coolant=%.0f oil=%.1f steer=%.1f fl=%.0f fr=%.0f rl=%.0f rr=%.0f terrain=%s gear=%s\n",
                         tel.t_log, tel.rpm, tel.coolant, tel.oil, tel.steer, tel.fl, tel.fr, tel.rl, tel.rr,

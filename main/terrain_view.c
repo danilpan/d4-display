@@ -4,7 +4,7 @@
 
 // Шрифт генерируется локально из eurostile-lt-bold.ttf:
 //   npx lv_font_conv --font eurostile-lt-bold.ttf --size 30 --bpp 4 --format lvgl
-//     --range 0x20-0x5A --lv-include lvgl.h -o main/terrain_font_30.c --lv-font-name terrain_font_30
+//     --range 0x20-0x5A,0xB0 --lv-include lvgl.h -o main/terrain_font_30.c --lv-font-name terrain_font_30
 extern const lv_font_t terrain_font_30;
 
 #define COL_BG     0x15131F

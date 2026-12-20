@@ -2,6 +2,7 @@
 #include "clock_face.h"
 #include "suspension_view.h"
 #include "terrain_view.h"
+#include "gauge_view.h"
 #include "d4_config.h"
 #include "ble_link.h"
 #include <stdio.h>
@@ -16,8 +17,9 @@ static lv_obj_t *s_sync_label;
 // Реализованные виджеты (страницы). Новый виджет - добавить в IMPL_GAUGE[],
 // создать страницу в ui_init(). Какие из них показываются и в каком порядке -
 // решает конфигурация из приложения (ui_apply_config()).
-#define WIDGET_COUNT      2
-static const d4_gauge_t IMPL_GAUGE[WIDGET_COUNT] = {D4_GAUGE_SUSP_HEIGHT, D4_GAUGE_TERRAIN};
+#define WIDGET_COUNT      3
+static const d4_gauge_t IMPL_GAUGE[WIDGET_COUNT] = {D4_GAUGE_SUSP_HEIGHT, D4_GAUGE_TERRAIN, D4_GAUGE_TRANS_TEMP};
+static gauge_view_t *s_trans_gauge;
 static uint8_t s_active[WIDGET_COUNT]; // индексы страниц включённых виджетов, в порядке показа
 static int s_active_n;
 #define SLIDE_MS          220
@@ -159,6 +161,7 @@ static void on_gesture(lv_event_t *e) {
 // (нереализованные - расход топлива и т.п. - пропускаются, пока для них нет
 // страниц). Если открытый сейчас виджет выключили - возвращаемся на часы.
 void ui_apply_config(const d4_config_t *cfg) {
+    gauge_view_set_fahrenheit(s_trans_gauge, cfg->temp_unit == D4_TEMP_F);
     uint8_t prev_page = s_active_n > 0 ? s_active[s_cur_widget] : 0xFF;
     s_active_n = 0;
     for (int i = 0; i < cfg->gauge_count; i++) {
@@ -278,6 +281,8 @@ void ui_show_passkey(uint32_t code) {
 
 void ui_hide_passkey(void) { lv_obj_add_flag(s_passkey_overlay, LV_OBJ_FLAG_HIDDEN); }
 
+void ui_set_trans_temp(bool valid, float temp_c) { gauge_view_set(s_trans_gauge, valid, temp_c); }
+
 void ui_set_terrain(bool valid, uint8_t raw) { terrain_view_set(valid, raw); }
 
 void ui_set_suspension(float fl, float fr, float rl, float rr) {
@@ -306,6 +311,10 @@ void ui_init(void) {
     suspension_view_create(s_widgets[0]);
     s_widgets[1] = make_page(s_content);
     terrain_view_create(s_widgets[1]);
+    s_widgets[2] = make_page(s_content);
+    // Пороги - ориентировочные для АКПП (масло ZF 6HP): уточнить по реальным данным.
+    static const gauge_view_cfg_t trans_cfg = {.title = "TRANSMISSION", .min_c = 20, .max_c = 150, .warn_c = 110, .danger_c = 130};
+    s_trans_gauge = gauge_view_create(s_widgets[2], &trans_cfg);
     suspension_view_set(NAN, NAN, NAN, NAN);
     dots_create(s_content); // поверх страниц
 

@@ -44,3 +44,6 @@ void ui_hide_passkey(void);
 
 // Режим Terrain Response (байт 7 кадра 0x422); valid=false - нет данных.
 void ui_set_terrain(bool valid, uint8_t raw);
+
+// Температура АКПП, °C; valid=false - нет данных.
+void ui_set_trans_temp(bool valid, float temp_c);

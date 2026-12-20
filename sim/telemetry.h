@@ -7,6 +7,7 @@
 typedef struct {
     double t_log; // время в логе сниффера, сек
     float rpm, coolant, speed, oil, steer;
+    float trans; // температура АКПП, °C
     float fl, fr, rl, rr; // высота подвески по углам
     char terrain[12];
     char gear[4];

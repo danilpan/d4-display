@@ -79,6 +79,8 @@ static volatile d4_suspension_msg_t s_susp_rx;
 static volatile bool s_susp_new;
 static volatile d4_terrain_msg_t s_terrain_rx;
 static volatile bool s_terrain_new;
+static volatile d4_trans_temp_msg_t s_trans_rx;
+static volatile bool s_trans_new;
 
 static d4_config_t s_cfg; // настройки из приложения (NVS), см. d4_config.h
 static bool s_ble_up;
@@ -138,6 +140,9 @@ static void espnow_rx_cb(const uint8_t *data, size_t len) {
     } else if (type == D4_MSG_TERRAIN && len >= sizeof(d4_terrain_msg_t)) {
         memcpy((void *)&s_terrain_rx, data, sizeof(d4_terrain_msg_t));
         s_terrain_new = true;
+    } else if (type == D4_MSG_TRANS_TEMP && len >= sizeof(d4_trans_temp_msg_t)) {
+        memcpy((void *)&s_trans_rx, data, sizeof(d4_trans_temp_msg_t));
+        s_trans_new = true;
     } else if (type == D4_MSG_DTC && len >= sizeof(d4_dtc_msg_t)) {
         const d4_dtc_msg_t *d = (const d4_dtc_msg_t *)data;
         if (d->count == 0) {
@@ -265,6 +270,13 @@ void app_main(void) {
                     printf("# touch: init failed (%s)\n", esp_err_to_name(touch_err));
                 }
             }
+        }
+
+        if (ui_ok && s_trans_new) {
+            d4_trans_temp_msg_t t;
+            memcpy(&t, (const void *)&s_trans_rx, sizeof(t));
+            s_trans_new = false;
+            ui_set_trans_temp(t.valid != 0, t.temp_c);
         }
 
         if (ui_ok && s_terrain_new) {

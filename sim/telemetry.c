@@ -9,7 +9,7 @@
 
 void telemetry_reset(sim_telemetry_t *t) {
     memset(t, 0, sizeof(*t));
-    t->rpm = t->coolant = t->speed = t->oil = t->steer = NAN;
+    t->rpm = t->coolant = t->speed = t->oil = t->steer = t->trans = NAN;
     t->fl = t->fr = t->rl = t->rr = NAN;
 }
 
@@ -28,6 +28,7 @@ int telemetry_apply_line(sim_telemetry_t *t, const char *line) {
         else if (!strcmp(k, "coolant")) t->coolant = f;
         else if (!strcmp(k, "speed")) t->speed = f;
         else if (!strcmp(k, "oil")) t->oil = f;
+        else if (!strcmp(k, "trans")) t->trans = f;
         else if (!strcmp(k, "steer")) t->steer = f;
         else if (!strcmp(k, "fl")) t->fl = f;
         else if (!strcmp(k, "fr")) t->fr = f;
