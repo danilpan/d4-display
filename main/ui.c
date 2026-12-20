@@ -12,8 +12,9 @@ static lv_obj_t *s_sync_label;
 #define WIDGET_COUNT      1 // сейчас: подвеска. Новый виджет - добавить в s_widgets[] и сюда
 #define SLIDE_MS          220
 #define SCREEN_W          466
-#define PAGE_COUNT_DOTS   11 // как в референсе: 11 точек, подвеска - четвёртая (индекс 3)
 
+static lv_obj_t *s_dots[WIDGET_COUNT]; // индикатор очередности виджетов (только в режиме виджетов)
+static lv_obj_t *s_dots_box;
 static lv_obj_t *s_clock_page;
 static lv_obj_t *s_widgets[WIDGET_COUNT];
 static bool s_in_widgets;
@@ -34,6 +35,33 @@ static void make_unclickable(lv_obj_t *o) {
     lv_obj_remove_flag(o, LV_OBJ_FLAG_CLICKABLE);
     uint32_t n = lv_obj_get_child_count(o);
     for (uint32_t i = 0; i < n; i++) make_unclickable(lv_obj_get_child(o, i));
+}
+
+// Одна точка на каждый включённый виджет (их число/порядок будет задавать
+// приложение), текущий - крупнее и ярче. Геометрия как в прежнем референсе:
+// шаг 13 px, центр x=233, y=424, r=3 (текущая r=5), неактивные ~45% яркости.
+static void dots_create(lv_obj_t *parent) {
+    s_dots_box = lv_obj_create(parent);
+    lv_obj_remove_style_all(s_dots_box);
+    lv_obj_set_size(s_dots_box, SCREEN_W, SCREEN_W);
+    lv_obj_set_pos(s_dots_box, 0, 0);
+    for (int i = 0; i < WIDGET_COUNT; i++) {
+        s_dots[i] = lv_obj_create(s_dots_box);
+        lv_obj_remove_style_all(s_dots[i]);
+        lv_obj_set_style_radius(s_dots[i], LV_RADIUS_CIRCLE, 0);
+        lv_obj_set_style_bg_color(s_dots[i], lv_color_hex(0xF2F2F7), 0);
+    }
+}
+
+static void dots_update(void) {
+    if (s_in_widgets) lv_obj_remove_flag(s_dots_box, LV_OBJ_FLAG_HIDDEN);
+    else lv_obj_add_flag(s_dots_box, LV_OBJ_FLAG_HIDDEN);
+    for (int i = 0; i < WIDGET_COUNT; i++) {
+        int r = (i == s_cur_widget) ? 5 : 3;
+        lv_obj_set_size(s_dots[i], r * 2, r * 2);
+        lv_obj_set_pos(s_dots[i], (int32_t)(233 + (i - (WIDGET_COUNT - 1) / 2.0f) * 13) - r, 424 - r);
+        lv_obj_set_style_bg_opa(s_dots[i], i == s_cur_widget ? LV_OPA_COVER : (lv_opa_t)115, 0);
+    }
 }
 
 static void set_x_cb(void *obj, int32_t x) { lv_obj_set_x((lv_obj_t *)obj, x); }
@@ -84,6 +112,7 @@ void ui_gesture(ui_gesture_t g) {
         slide(s_widgets[s_cur_widget], s_widgets[next], dir);
         s_cur_widget = next;
     }
+    dots_update();
 }
 
 static void on_double_click(lv_event_t *e) {
@@ -121,8 +150,9 @@ void ui_init(void) {
     s_clock_page = make_page(s_content);
     s_widgets[0] = make_page(s_content);
     clock_face_create(s_clock_page);
-    suspension_view_create(s_widgets[0], 3, PAGE_COUNT_DOTS);
+    suspension_view_create(s_widgets[0]);
     suspension_view_set(NAN, NAN, NAN, NAN);
+    dots_create(s_content); // поверх страниц
 
     s_sync_label = lv_label_create(s_clock_page);
     lv_label_set_text(s_sync_label, "");
@@ -136,6 +166,7 @@ void ui_init(void) {
     lv_obj_add_event_cb(screen, on_gesture, LV_EVENT_GESTURE, NULL);
     s_in_widgets = false;
     show_only(s_clock_page);
+    dots_update();
 }
 
 void ui_set_time(int hour, int minute, int second, bool integrity_lost) {

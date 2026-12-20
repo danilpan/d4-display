@@ -50,7 +50,7 @@ static lv_obj_t *text(lv_obj_t *p, const lv_font_t *f, const char *s, int32_t cx
     return l;
 }
 
-void suspension_view_create(lv_obj_t *parent, int page_index, int page_count) {
+void suspension_view_create(lv_obj_t *parent) {
     lv_obj_t *root = lv_obj_create(parent);
     lv_obj_remove_style_all(root);
     lv_obj_set_size(root, 466, 466);
@@ -93,17 +93,6 @@ void suspension_view_create(lv_obj_t *parent, int page_index, int page_count) {
     for (int i = 0; i < 4; i++) {
         s_value[i] = text(root, &susp_font_50, "--", cx[i], by[i]);
         text(root, &susp_font_17, "mm", cx[i], by[i] + 24);
-    }
-
-    for (int i = 0; i < page_count; i++) {
-        int r = (i == page_index) ? 5 : 3;
-        lv_obj_t *d = lv_obj_create(root);
-        lv_obj_remove_style_all(d);
-        lv_obj_set_size(d, r * 2, r * 2);
-        lv_obj_set_pos(d, (int32_t)(233 + (i - (page_count - 1) / 2.0f) * 13) - r, 424 - r);
-        lv_obj_set_style_radius(d, LV_RADIUS_CIRCLE, 0);
-        lv_obj_set_style_bg_color(d, lv_color_hex(COL_TEXT), 0);
-        lv_obj_set_style_bg_opa(d, i == page_index ? LV_OPA_COVER : (lv_opa_t)115, 0);
     }
 }
 
