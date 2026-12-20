@@ -12,6 +12,9 @@
 #include "nimble/nimble_port_freertos.h"
 #include "services/gap/ble_svc_gap.h"
 #include "services/gatt/ble_svc_gatt.h"
+#include "store/config/ble_store_config.h"
+#include "esp_random.h"
+#include "esp_timer.h"
 
 #define DEVICE_NAME  "D4 Display"
 #define WRITE_MAX    512
@@ -28,6 +31,39 @@ static QueueHandle_t s_queue;
 static d4_config_t s_current;
 static portMUX_TYPE s_current_lock = portMUX_INITIALIZER_UNLOCKED;
 static uint8_t s_own_addr_type;
+static bool s_up;
+static uint16_t s_conn = BLE_HS_CONN_HANDLE_NONE;
+static volatile int64_t s_pairing_deadline_us; // 0 - окно закрыто
+#define AUTO_PAIRING_WINDOW_S 300 // первые минуты после включения, если привязок нет
+
+bool ble_link_is_up(void) { return s_up; }
+
+bool ble_link_pairing_open(void) {
+    int64_t d = s_pairing_deadline_us;
+    return d != 0 && esp_timer_get_time() < d;
+}
+
+void ble_link_open_pairing(uint32_t seconds) {
+    if (!s_up) return;
+    s_pairing_deadline_us = esp_timer_get_time() + (int64_t)seconds * 1000000;
+    printf("# ble: pairing window open for %us\n", (unsigned)seconds);
+}
+
+int ble_link_bond_count(void) {
+    int n = 0;
+    if (!s_up || ble_store_util_count(BLE_STORE_OBJ_TYPE_OUR_SEC, &n) != 0) return 0;
+    return n;
+}
+
+void ble_link_forget_all(void) {
+    if (!s_up) return;
+    if (s_conn != BLE_HS_CONN_HANDLE_NONE) ble_gap_terminate(s_conn, BLE_ERR_REM_USER_CONN_TERM);
+    ble_store_clear();
+    s_pairing_deadline_us = 0;
+    printf("# ble: all bonds erased\n");
+}
+
+void ble_store_config_init(void); // реализация в NimBLE (NVS-хранилище привязок), заголовка нет
 
 static void advertise(void);
 
@@ -111,8 +147,11 @@ static const struct ble_gatt_svc_def GATT_SVCS[] = {
         .type = BLE_GATT_SVC_TYPE_PRIMARY,
         .uuid = &SVC_UUID.u,
         .characteristics = (struct ble_gatt_chr_def[]){
-            {.uuid = &CFG_UUID.u, .access_cb = cfg_access, .flags = BLE_GATT_CHR_F_READ | BLE_GATT_CHR_F_WRITE},
-            {.uuid = &CMD_UUID.u, .access_cb = cmd_access, .flags = BLE_GATT_CHR_F_WRITE},
+            {.uuid = &CFG_UUID.u, .access_cb = cfg_access,
+             .flags = BLE_GATT_CHR_F_READ | BLE_GATT_CHR_F_READ_AUTHEN | BLE_GATT_CHR_F_READ_ENC |
+                      BLE_GATT_CHR_F_WRITE | BLE_GATT_CHR_F_WRITE_AUTHEN | BLE_GATT_CHR_F_WRITE_ENC},
+            {.uuid = &CMD_UUID.u, .access_cb = cmd_access,
+             .flags = BLE_GATT_CHR_F_WRITE | BLE_GATT_CHR_F_WRITE_AUTHEN | BLE_GATT_CHR_F_WRITE_ENC},
             {0},
         },
     },
@@ -124,12 +163,53 @@ static int gap_event(struct ble_gap_event *event, void *arg) {
     switch (event->type) {
     case BLE_GAP_EVENT_CONNECT:
         printf("# ble: %s (status=%d)\n", event->connect.status == 0 ? "connected" : "connect failed", event->connect.status);
+        s_conn = event->connect.status == 0 ? event->connect.conn_handle : BLE_HS_CONN_HANDLE_NONE;
         if (event->connect.status != 0) advertise();
         break;
-    case BLE_GAP_EVENT_DISCONNECT:
+    case BLE_GAP_EVENT_DISCONNECT: {
         printf("# ble: disconnected (reason=%d)\n", event->disconnect.reason);
+        s_conn = BLE_HS_CONN_HANDLE_NONE;
+        ble_link_evt_t e = {.type = BLE_LINK_EVT_PAIR_DONE};
+        push_event(&e);
         advertise();
         break;
+    }
+    case BLE_GAP_EVENT_PASSKEY_ACTION: {
+        // Сюда попадает только НОВОЕ сопряжение: уже привязанные телефоны
+        // шифруют канал сохранённым ключом без пароля.
+        if (event->passkey.params.action != BLE_SM_IOACT_DISP) {
+            ble_gap_terminate(event->passkey.conn_handle, BLE_ERR_REM_USER_CONN_TERM);
+            break;
+        }
+        if (!ble_link_pairing_open()) {
+            printf("# ble: new pairing refused - window closed\n");
+            ble_gap_terminate(event->passkey.conn_handle, BLE_ERR_REM_USER_CONN_TERM);
+            break;
+        }
+        struct ble_sm_io pk = {.action = BLE_SM_IOACT_DISP, .passkey = esp_random() % 1000000};
+        if (ble_sm_inject_io(event->passkey.conn_handle, &pk) == 0) {
+            ble_link_evt_t e = {.type = BLE_LINK_EVT_PASSKEY, .passkey = pk.passkey};
+            push_event(&e);
+        }
+        break;
+    }
+    case BLE_GAP_EVENT_ENC_CHANGE: {
+        printf("# ble: encryption %s (status=%d)\n", event->enc_change.status == 0 ? "ok" : "FAILED", event->enc_change.status);
+        ble_link_evt_t e = {.type = BLE_LINK_EVT_PAIR_DONE};
+        push_event(&e);
+        if (event->enc_change.status == 0) s_pairing_deadline_us = 0; // окно закрывается после успешного сопряжения
+        break;
+    }
+    case BLE_GAP_EVENT_REPEAT_PAIRING: {
+        // Телефон забыл привязку, а у нас она осталась: старую не затираем молча -
+        // отказываем (вторая попытка пройдёт, только если окно сопряжения открыто).
+        struct ble_gap_conn_desc d;
+        if (ble_gap_conn_find(event->repeat_pairing.conn_handle, &d) == 0 && ble_link_pairing_open()) {
+            ble_store_util_delete_peer(&d.peer_id_addr);
+            return BLE_GAP_REPEAT_PAIRING_RETRY;
+        }
+        return BLE_GAP_REPEAT_PAIRING_IGNORE;
+    }
     case BLE_GAP_EVENT_ADV_COMPLETE:
         advertise();
         break;
@@ -163,6 +243,8 @@ static void on_sync(void) {
     ble_hs_id_infer_auto(0, &s_own_addr_type);
     printf("# ble: advertising as \"%s\"\n", DEVICE_NAME);
     advertise();
+    s_up = true;
+    if (ble_link_bond_count() == 0) ble_link_open_pairing(AUTO_PAIRING_WINDOW_S); // первое сопряжение без ручных действий
 }
 
 static void host_task(void *param) {
@@ -180,6 +262,16 @@ esp_err_t ble_link_init(const d4_config_t *current) {
     if (err != ESP_OK) return err;
 
     ble_hs_cfg.sync_cb = on_sync;
+    // LE Secure Connections + MITM: дисплей показывает passkey (DisplayOnly),
+    // привязка сохраняется в NVS.
+    ble_hs_cfg.sm_io_cap = BLE_HS_IO_DISPLAY_ONLY;
+    ble_hs_cfg.sm_bonding = 1;
+    ble_hs_cfg.sm_mitm = 1;
+    ble_hs_cfg.sm_sc = 1;
+    ble_hs_cfg.sm_our_key_dist = BLE_SM_PAIR_KEY_DIST_ENC | BLE_SM_PAIR_KEY_DIST_ID;
+    ble_hs_cfg.sm_their_key_dist = BLE_SM_PAIR_KEY_DIST_ENC | BLE_SM_PAIR_KEY_DIST_ID;
+    ble_hs_cfg.store_status_cb = ble_store_util_status_rr;
+    ble_store_config_init();
     ble_svc_gap_init();
     ble_svc_gatt_init();
     if (ble_gatts_count_cfg(GATT_SVCS) != 0 || ble_gatts_add_svcs(GATT_SVCS) != 0) return ESP_FAIL;

@@ -33,6 +33,7 @@ set(MAIN ${CMAKE_CURRENT_SOURCE_DIR}/../main)
 add_executable(d4_sim
     main_sim.c
     telemetry.c
+    ble_stub.c
     ${MAIN}/ui.c
     ${MAIN}/clock_face.c
     ${MAIN}/suspension_view.c
@@ -41,5 +42,5 @@ add_executable(d4_sim
     ${MAIN}/susp_font_30.c
     ${MAIN}/susp_font_17.c
     ${MAIN}/clock_font_eurostile_68.c)
-target_include_directories(d4_sim PRIVATE ${MAIN})
+target_include_directories(d4_sim PRIVATE ${MAIN} ${CMAKE_CURRENT_SOURCE_DIR}/inc)
 target_link_libraries(d4_sim PRIVATE lvgl)

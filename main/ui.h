@@ -28,6 +28,7 @@ typedef enum {
     UI_GESTURE_DOUBLE_TAP,
     UI_GESTURE_SWIPE_LEFT,
     UI_GESTURE_SWIPE_RIGHT,
+    UI_GESTURE_LONG_PRESS, // на часах: экран настроек
 } ui_gesture_t;
 void ui_gesture(ui_gesture_t g);
 
@@ -36,3 +37,7 @@ void ui_set_suspension(float fl, float fr, float rl, float rr);
 
 // Применяет настройки из приложения: какие виджеты показывать и в каком порядке.
 void ui_apply_config(const d4_config_t *cfg);
+
+// Код сопряжения BLE (passkey) поверх всего экрана - пока телефон привязывается.
+void ui_show_passkey(uint32_t code);
+void ui_hide_passkey(void);

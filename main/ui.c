@@ -2,6 +2,8 @@
 #include "clock_face.h"
 #include "suspension_view.h"
 #include "d4_config.h"
+#include "ble_link.h"
+#include <stdio.h>
 #include <math.h>
 #include "lvgl.h"
 
@@ -25,6 +27,12 @@ static lv_obj_t *s_dots_box;
 static lv_obj_t *s_clock_page;
 static lv_obj_t *s_widgets[WIDGET_COUNT];
 static bool s_in_widgets;
+static bool s_in_settings;   // экран настроек (долгое нажатие на часах)
+static lv_obj_t *s_settings_page;
+static lv_obj_t *s_settings_status;
+static lv_obj_t *s_passkey_overlay; // поверх всего: код сопряжения
+static lv_obj_t *s_passkey_label;
+extern const lv_font_t susp_font_50; // Eurostile, цифры 0-9 (см. suspension_view.c)
 static int s_cur_widget; // позиция в s_active[]
 
 static lv_obj_t *make_page(lv_obj_t *parent) {
@@ -109,7 +117,14 @@ static void show_only(lv_obj_t *page) {
     }
 }
 
+static void settings_show(bool on);
+
 void ui_gesture(ui_gesture_t g) {
+    if (g == UI_GESTURE_LONG_PRESS) { // долгое нажатие на часах - экран настроек
+        if (!s_in_widgets && !s_in_settings) settings_show(true);
+        return;
+    }
+    if (s_in_settings || (s_passkey_overlay && !lv_obj_has_flag(s_passkey_overlay, LV_OBJ_FLAG_HIDDEN))) return;
     if (g == UI_GESTURE_DOUBLE_TAP) {
         if (s_in_widgets) {
             s_in_widgets = false;
@@ -165,6 +180,103 @@ void ui_apply_config(const d4_config_t *cfg) {
     dots_update();
 }
 
+
+// ---- Экран настроек (минимум: привязка телефонов) ---------------------------
+
+static void settings_refresh(void) {
+    if (!s_in_settings) return;
+    char b[96];
+    if (!ble_link_is_up()) {
+        snprintf(b, sizeof b, "Bluetooth is off");
+    } else {
+        snprintf(b, sizeof b, "Phones paired: %d\nPairing: %s", ble_link_bond_count(),
+                 ble_link_pairing_open() ? "OPEN" : "closed");
+    }
+    lv_label_set_text(s_settings_status, b);
+}
+
+static void settings_timer_cb(lv_timer_t *t) { (void)t; settings_refresh(); }
+
+static void settings_show(bool on) {
+    s_in_settings = on;
+    if (on) {
+        lv_obj_remove_flag(s_settings_page, LV_OBJ_FLAG_HIDDEN);
+        settings_refresh();
+    } else {
+        lv_obj_add_flag(s_settings_page, LV_OBJ_FLAG_HIDDEN);
+    }
+}
+
+static void on_pair_btn(lv_event_t *e) { (void)e; ble_link_open_pairing(120); settings_refresh(); }
+static void on_forget_btn(lv_event_t *e) { (void)e; ble_link_forget_all(); settings_refresh(); }
+static void on_back_btn(lv_event_t *e) { (void)e; settings_show(false); }
+
+static void on_long_press(lv_event_t *e) {
+    (void)e;
+    ui_gesture(UI_GESTURE_LONG_PRESS);
+}
+
+static lv_obj_t *make_button(lv_obj_t *parent, const char *text, int32_t y, lv_event_cb_t cb) {
+    lv_obj_t *b = lv_button_create(parent);
+    lv_obj_set_size(b, 260, 52);
+    lv_obj_align(b, LV_ALIGN_TOP_MID, 0, y);
+    lv_obj_set_style_bg_color(b, lv_color_hex(0x3A3660), 0);
+    lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, NULL);
+    lv_obj_t *l = lv_label_create(b);
+    lv_label_set_text(l, text);
+    lv_obj_center(l);
+    return b;
+}
+
+static void settings_create(lv_obj_t *parent) {
+    s_settings_page = make_page(parent);
+    lv_obj_set_style_bg_color(s_settings_page, lv_color_black(), 0);
+    lv_obj_set_style_bg_opa(s_settings_page, LV_OPA_COVER, 0);
+    lv_obj_t *title = lv_label_create(s_settings_page);
+    lv_label_set_text(title, "Settings");
+    lv_obj_set_style_text_color(title, lv_color_white(), 0);
+    lv_obj_align(title, LV_ALIGN_TOP_MID, 0, 50);
+    s_settings_status = lv_label_create(s_settings_page);
+    lv_obj_set_style_text_color(s_settings_status, lv_color_hex(0xBDB8EC), 0);
+    lv_obj_set_style_text_align(s_settings_status, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_set_width(s_settings_status, 300);
+    lv_obj_align(s_settings_status, LV_ALIGN_TOP_MID, 0, 95);
+    make_button(s_settings_page, "Pair new phone", 165, on_pair_btn);
+    make_button(s_settings_page, "Forget all phones", 230, on_forget_btn);
+    make_button(s_settings_page, "Back", 295, on_back_btn);
+    lv_obj_add_flag(s_settings_page, LV_OBJ_FLAG_HIDDEN);
+    lv_timer_create(settings_timer_cb, 500, NULL);
+}
+
+static void passkey_create(lv_obj_t *parent) {
+    s_passkey_overlay = make_page(parent);
+    lv_obj_set_style_bg_color(s_passkey_overlay, lv_color_black(), 0);
+    lv_obj_set_style_bg_opa(s_passkey_overlay, LV_OPA_COVER, 0);
+    lv_obj_t *t = lv_label_create(s_passkey_overlay);
+    lv_label_set_text(t, "Pairing code");
+    lv_obj_set_style_text_color(t, lv_color_hex(0xBDB8EC), 0);
+    lv_obj_align(t, LV_ALIGN_CENTER, 0, -70);
+    s_passkey_label = lv_label_create(s_passkey_overlay);
+    lv_obj_set_style_text_font(s_passkey_label, &susp_font_50, 0);
+    lv_obj_set_style_text_color(s_passkey_label, lv_color_white(), 0);
+    lv_label_set_text(s_passkey_label, "000000");
+    lv_obj_align(s_passkey_label, LV_ALIGN_CENTER, 0, 0);
+    lv_obj_t *h = lv_label_create(s_passkey_overlay);
+    lv_label_set_text(h, "Enter it on your phone");
+    lv_obj_set_style_text_color(h, lv_color_hex(0x8E88C9), 0);
+    lv_obj_align(h, LV_ALIGN_CENTER, 0, 70);
+    lv_obj_add_flag(s_passkey_overlay, LV_OBJ_FLAG_HIDDEN);
+}
+
+void ui_show_passkey(uint32_t code) {
+    char b[16];
+    snprintf(b, sizeof b, "%06u", (unsigned)(code % 1000000)); // в шрифте только цифры - без пробела
+    lv_label_set_text(s_passkey_label, b);
+    lv_obj_remove_flag(s_passkey_overlay, LV_OBJ_FLAG_HIDDEN);
+}
+
+void ui_hide_passkey(void) { lv_obj_add_flag(s_passkey_overlay, LV_OBJ_FLAG_HIDDEN); }
+
 void ui_set_suspension(float fl, float fr, float rl, float rr) {
     suspension_view_set(fl, fr, rl, rr);
 }
@@ -198,10 +310,13 @@ void ui_init(void) {
     lv_obj_align(s_sync_label, LV_ALIGN_CENTER, 0, 208); // под цифрой "6", внутри safe area (r=218)
 
     make_unclickable(s_content);
+    settings_create(s_content); // после make_unclickable: кнопкам нужен клик
+    passkey_create(s_content);
     lv_obj_remove_flag(screen, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_add_flag(screen, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_GESTURE_BUBBLE);
     lv_obj_add_event_cb(screen, on_double_click, LV_EVENT_DOUBLE_CLICKED, NULL);
     lv_obj_add_event_cb(screen, on_gesture, LV_EVENT_GESTURE, NULL);
+    lv_obj_add_event_cb(screen, on_long_press, LV_EVENT_LONG_PRESSED, NULL);
     s_in_widgets = false;
     for (int w = 0; w < WIDGET_COUNT; w++) s_active[w] = (uint8_t)w;
     s_active_n = WIDGET_COUNT;

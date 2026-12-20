@@ -95,6 +95,11 @@ static void handle_ble_event(const ble_link_evt_t *e, bool ui_ok, esp_err_t rtc_
         s_cfg = e->config;
         power_mode_set_user_brightness(s_cfg.brightness);
         if (ui_ok) ui_apply_config(&s_cfg);
+    } else if (e->type == BLE_LINK_EVT_PASSKEY) {
+        printf("# ble: pairing code shown on screen\n");
+        if (ui_ok) ui_show_passkey(e->passkey);
+    } else if (e->type == BLE_LINK_EVT_PAIR_DONE) {
+        if (ui_ok) ui_hide_passkey();
     } else if (e->type == BLE_LINK_EVT_SET_TIME) {
         if (rtc_err != ESP_OK) {
             printf("# ble: set_time ignored - RTC not available\n");

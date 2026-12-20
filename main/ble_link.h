@@ -15,6 +15,8 @@
 typedef enum {
     BLE_LINK_EVT_CONFIG, // применить новую конфигурацию (уже сохранена в NVS)
     BLE_LINK_EVT_SET_TIME,
+    BLE_LINK_EVT_PASSKEY,   // показать на экране код сопряжения (passkey)
+    BLE_LINK_EVT_PAIR_DONE, // сопряжение закончилось (успех/отказ/разрыв) - убрать код с экрана
 } ble_link_evt_type_t;
 
 typedef struct {
@@ -22,6 +24,7 @@ typedef struct {
     d4_config_t config;     // BLE_LINK_EVT_CONFIG
     int64_t epoch;          // BLE_LINK_EVT_SET_TIME: unix-время, сек (UTC)
     int32_t tz_offset_min;  // BLE_LINK_EVT_SET_TIME: смещение местного времени от UTC
+    uint32_t passkey;       // BLE_LINK_EVT_PASSKEY: 6 цифр
 } ble_link_evt_t;
 
 // current - актуальная конфигурация (отдаётся при чтении характеристики).
@@ -32,3 +35,15 @@ bool ble_link_poll(ble_link_evt_t *out);
 
 // Обновляет конфигурацию, которую видит читающее приложение.
 void ble_link_set_current(const d4_config_t *cfg);
+
+// --- Привязка (см. CLAUDE.md "BLE на дисплее") ---
+// Характеристики требуют шифрования и аутентификации (LE Secure Connections,
+// passkey показывается на экране дисплея). Уже привязанные телефоны
+// подключаются без пароля; новые принимаются только пока открыто окно
+// сопряжения: автоматически первые минуты после включения, если привязок ещё
+// нет, иначе - из экрана настроек дисплея.
+bool ble_link_is_up(void);
+void ble_link_open_pairing(uint32_t seconds);
+bool ble_link_pairing_open(void);      // окно открыто сейчас
+int ble_link_bond_count(void);         // сколько телефонов привязано
+void ble_link_forget_all(void);        // стереть все привязки и разорвать соединение

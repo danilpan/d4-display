@@ -162,6 +162,8 @@ int main(int argc, char **argv) {
         if (*c == 'd') ui_gesture(UI_GESTURE_DOUBLE_TAP);
         else if (*c == 'l') ui_gesture(UI_GESTURE_SWIPE_LEFT);
         else if (*c == 'r') ui_gesture(UI_GESTURE_SWIPE_RIGHT);
+        else if (*c == 's') ui_gesture(UI_GESTURE_LONG_PRESS); // экран настроек
+        else if (*c == 'k') ui_show_passkey(123456);          // код сопряжения
     }
 
     if (shot) {
