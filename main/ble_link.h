@@ -48,3 +48,15 @@ void ble_link_open_pairing(uint32_t seconds);
 bool ble_link_pairing_open(void);      // окно открыто сейчас
 int ble_link_bond_count(void);         // сколько телефонов привязано
 void ble_link_forget_all(void);        // стереть все привязки и разорвать соединение
+
+// --- Состояние цепочки для приложения (характеристика Status, только чтение) ---
+// Главный модуль заполняет структуру по запросу (из таска BLE - только чтение
+// потокобезопасных данных).
+typedef struct {
+    bool node_linked;     // OBD-узел на связи (подлинные кадры недавно)
+    uint32_t node_age_ms; // с последнего подлинного кадра узла
+    bool vbat_valid;
+    float vbat_v;         // напряжение АКБ по телеметрии узла
+    bool dtc_present;     // у узла есть ошибки (флаг телеметрии)
+} ble_link_status_t;
+void ble_link_set_status_provider(void (*fn)(ble_link_status_t *out));

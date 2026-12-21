@@ -84,15 +84,19 @@ static volatile d4_trans_temp_msg_t s_trans_rx;
 static volatile bool s_trans_new;
 static volatile d4_telemetry_msg_t s_tel_rx;
 static volatile bool s_tel_new;
+static volatile bool s_tel_seen;
 static volatile d4_air_msg_t s_air_rx;
 static volatile bool s_air_new;
 
 static d4_config_t s_cfg; // настройки из приложения (NVS), см. d4_config.h
 static bool s_ble_up;
 
+static void fill_link_status(ble_link_status_t *out);
+
 // BLE поднимается только в полном режиме (зажигание вкл.): в стоянке радио выключено.
 static void start_ble(void) {
     if (s_ble_up) return;
+    ble_link_set_status_provider(fill_link_status);
     esp_err_t err = ble_link_init(&s_cfg);
     printf("# ble: init %s\n", err == ESP_OK ? "ok" : esp_err_to_name(err));
     s_ble_up = (err == ESP_OK);
@@ -127,6 +131,20 @@ static void handle_ble_event(const ble_link_evt_t *e, bool ui_ok, esp_err_t rtc_
     }
 }
 
+// Состояние цепочки для приложения (читается из таска BLE).
+static void fill_link_status(ble_link_status_t *out) {
+    uint32_t age = espnow_link_peer_age_ms();
+    out->node_age_ms = age;
+    out->node_linked = age < 30000; // HELLO узла раз в 10 с
+    if (s_tel_seen) {
+        d4_telemetry_msg_t t;
+        memcpy(&t, (const void *)&s_tel_rx, sizeof(t));
+        out->vbat_valid = true;
+        out->vbat_v = t.vbat_v;
+        out->dtc_present = (t.flags & D4_FLAG_DTC_PRESENT) != 0;
+    }
+}
+
 static void espnow_rx_cb(const uint8_t *data, size_t len) {
     if (len < 1) {
         return;
@@ -143,6 +161,7 @@ static void espnow_rx_cb(const uint8_t *data, size_t len) {
                t->timing_advance_deg, t->vbat_v, t->dtc_count, t->valid_mask, t->flags);
         memcpy((void *)&s_tel_rx, data, sizeof(d4_telemetry_msg_t));
         s_tel_new = true;
+        s_tel_seen = true;
     } else if (type == D4_MSG_AIR && len >= sizeof(d4_air_msg_t)) {
         memcpy((void *)&s_air_rx, data, sizeof(d4_air_msg_t));
         s_air_new = true;

@@ -28,6 +28,9 @@ static const ble_uuid128_t SVC_UUID = D4_UUID128(0x01);
 static const ble_uuid128_t CFG_UUID = D4_UUID128(0x02);
 static const ble_uuid128_t CMD_UUID = D4_UUID128(0x03);
 static const ble_uuid128_t PHOTO_UUID = D4_UUID128(0x04);
+static const ble_uuid128_t STATUS_UUID = D4_UUID128(0x05);
+static void (*s_status_fn)(ble_link_status_t *out);
+void ble_link_set_status_provider(void (*fn)(ble_link_status_t *out)) { s_status_fn = fn; }
 
 static QueueHandle_t s_queue;
 static d4_config_t s_current;
@@ -162,6 +165,22 @@ static int cmd_access(uint16_t conn, uint16_t attr, struct ble_gatt_access_ctxt 
     return result;
 }
 
+// Статус цепочки: {"v":1,"node":{"linked":true,"age_s":2,"vbat":13.8,"dtc":false},"phones":1}
+static int status_access(uint16_t conn, uint16_t attr, struct ble_gatt_access_ctxt *ctxt, void *arg) {
+    (void)conn; (void)attr; (void)arg;
+    if (ctxt->op != BLE_GATT_ACCESS_OP_READ_CHR) return BLE_ATT_ERR_UNLIKELY;
+    ble_link_status_t st = {0};
+    st.node_age_ms = UINT32_MAX;
+    if (s_status_fn) s_status_fn(&st);
+    char buf[160];
+    int n = snprintf(buf, sizeof buf, "{\"v\":1,\"node\":{\"linked\":%s,\"age_s\":%ld", st.node_linked ? "true" : "false",
+                     st.node_age_ms == UINT32_MAX ? -1L : (long)(st.node_age_ms / 1000));
+    if (st.vbat_valid) n += snprintf(buf + n, sizeof buf - n, ",\"vbat\":%.1f", st.vbat_v);
+    n += snprintf(buf + n, sizeof buf - n, ",\"dtc\":%s},\"phones\":%d}", st.dtc_present ? "true" : "false",
+                  ble_link_bond_count());
+    return os_mbuf_append(ctxt->om, buf, (uint16_t)n) == 0 ? 0 : BLE_ATT_ERR_INSUFFICIENT_RES;
+}
+
 // Куски фото: [смещение u32 LE][данные]. Смещения строго подряд (см. photo_store.h).
 static int photo_access(uint16_t conn, uint16_t attr, struct ble_gatt_access_ctxt *ctxt, void *arg) {
     (void)conn; (void)attr; (void)arg;
@@ -188,6 +207,8 @@ static const struct ble_gatt_svc_def GATT_SVCS[] = {
                       BLE_GATT_CHR_F_WRITE | BLE_GATT_CHR_F_WRITE_AUTHEN | BLE_GATT_CHR_F_WRITE_ENC},
             {.uuid = &CMD_UUID.u, .access_cb = cmd_access,
              .flags = BLE_GATT_CHR_F_WRITE | BLE_GATT_CHR_F_WRITE_AUTHEN | BLE_GATT_CHR_F_WRITE_ENC},
+            {.uuid = &STATUS_UUID.u, .access_cb = status_access,
+             .flags = BLE_GATT_CHR_F_READ | BLE_GATT_CHR_F_READ_AUTHEN | BLE_GATT_CHR_F_READ_ENC},
             {.uuid = &PHOTO_UUID.u, .access_cb = photo_access,
              .flags = BLE_GATT_CHR_F_WRITE | BLE_GATT_CHR_F_WRITE_NO_RSP | BLE_GATT_CHR_F_WRITE_AUTHEN |
                       BLE_GATT_CHR_F_WRITE_ENC},
