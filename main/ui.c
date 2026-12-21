@@ -367,7 +367,9 @@ void ui_init(void) {
     settings_create(s_content); // после make_unclickable: кнопкам нужен клик
     passkey_create(s_content);
     lv_obj_remove_flag(screen, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_add_flag(screen, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_GESTURE_BUBBLE);
+    // GESTURE_BUBBLE здесь нельзя: LVGL тогда ищет получателя жеста среди
+    // родителей экрана, не находит и жест (свайп) не приходит вообще.
+    lv_obj_add_flag(screen, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(screen, on_double_click, LV_EVENT_DOUBLE_CLICKED, NULL);
     lv_obj_add_event_cb(screen, on_gesture, LV_EVENT_GESTURE, NULL);
     lv_obj_add_event_cb(screen, on_long_press, LV_EVENT_LONG_PRESSED, NULL);
