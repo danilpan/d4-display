@@ -8,3 +8,6 @@ factory,  app,  factory, ,        0x1F0000,
 # Картинки Terrain Response: сырой RGB565, 5 x 466 x 466 x 2 = 2 171 560 Б,
 # читаются через esp_partition_mmap (см. terrain_assets.c). Нужен флеш 16 МБ.
 terrain,  data, 0x40,    0x200000, 0x230000,
+# Фото пользователя (страница-фото): сырой RGB565 466x466 = 434 312 Б, пишется
+# по BLE из приложения (photo_store.c).
+photo,    data, 0x41,    0x430000, 0x70000,

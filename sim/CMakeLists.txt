@@ -36,6 +36,9 @@ add_executable(d4_sim
     ble_stub.c
     ${MAIN}/ui.c
     terrain_assets_sim.c
+    photo_store_sim.c
+    attitude_sim.c
+    ${MAIN}/photo_view.c
     ${MAIN}/clock_face.c
     ${MAIN}/suspension_view.c
     ${MAIN}/susp_topo.c

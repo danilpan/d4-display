@@ -52,3 +52,6 @@ void ui_set_trans_temp(bool valid, float temp_c);
 // давление, нагрузка и т.д.). value - в базовых единицах: °C, кПа, л, %, градусы,
 // км/ч, об/мин; valid=false - нет данных. Неизвестный id игнорируется.
 void ui_set_gauge(d4_gauge_t id, bool valid, float value);
+
+// Страница-фото: перечитать фото из хранилища (после приёма по BLE).
+void ui_photo_refresh(void);

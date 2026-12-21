@@ -14,6 +14,7 @@
 #include "services/gatt/ble_svc_gatt.h"
 #include "store/config/ble_store_config.h"
 #include "esp_random.h"
+#include "photo_store.h"
 #include "esp_timer.h"
 
 #define DEVICE_NAME  "D4 Display"
@@ -26,6 +27,7 @@
 static const ble_uuid128_t SVC_UUID = D4_UUID128(0x01);
 static const ble_uuid128_t CFG_UUID = D4_UUID128(0x02);
 static const ble_uuid128_t CMD_UUID = D4_UUID128(0x03);
+static const ble_uuid128_t PHOTO_UUID = D4_UUID128(0x04);
 
 static QueueHandle_t s_queue;
 static d4_config_t s_current;
@@ -138,8 +140,42 @@ static int cmd_access(uint16_t conn, uint16_t attr, struct ble_gatt_access_ctxt 
             result = 0;
         }
     }
+    else if (cJSON_IsString(cmd) && strcmp(cmd->valuestring, "photo_begin") == 0) {
+        const cJSON *size = cJSON_GetObjectItem(root, "size");
+        const cJSON *crc = cJSON_GetObjectItem(root, "crc32");
+        if (cJSON_IsNumber(size) && cJSON_IsNumber(crc) && crc->valuedouble >= 0 && crc->valuedouble <= 4294967295.0 &&
+            photo_store_begin((uint32_t)size->valuedouble, (uint32_t)crc->valuedouble) == ESP_OK) {
+            printf("# ble: photo transfer started\n");
+            result = 0;
+        }
+    } else if (cJSON_IsString(cmd) && strcmp(cmd->valuestring, "photo_end") == 0) {
+        // Ошибка CRC/размера возвращается приложению как ошибка записи.
+        esp_err_t pe = photo_store_end();
+        printf("# ble: photo end: %s\n", esp_err_to_name(pe));
+        if (pe == ESP_OK) {
+            ble_link_evt_t e = {.type = BLE_LINK_EVT_PHOTO};
+            push_event(&e);
+            result = 0;
+        }
+    }
     cJSON_Delete(root);
     return result;
+}
+
+// Куски фото: [смещение u32 LE][данные]. Смещения строго подряд (см. photo_store.h).
+static int photo_access(uint16_t conn, uint16_t attr, struct ble_gatt_access_ctxt *ctxt, void *arg) {
+    (void)conn; (void)attr; (void)arg;
+    if (ctxt->op != BLE_GATT_ACCESS_OP_WRITE_CHR) return BLE_ATT_ERR_UNLIKELY;
+    uint8_t buf[WRITE_MAX];
+    uint16_t len = OS_MBUF_PKTLEN(ctxt->om);
+    if (len <= 4 || len > sizeof(buf)) return BLE_ATT_ERR_INVALID_ATTR_VALUE_LEN;
+    if (ble_hs_mbuf_to_flat(ctxt->om, buf, sizeof(buf), &len) != 0) return BLE_ATT_ERR_UNLIKELY;
+    uint32_t off = (uint32_t)buf[0] | ((uint32_t)buf[1] << 8) | ((uint32_t)buf[2] << 16) | ((uint32_t)buf[3] << 24);
+    if (photo_store_write(off, buf + 4, len - 4) != ESP_OK) {
+        printf("# ble: photo chunk rejected (offset %lu)\n", (unsigned long)off);
+        return BLE_ATT_ERR_UNLIKELY;
+    }
+    return 0;
 }
 
 static const struct ble_gatt_svc_def GATT_SVCS[] = {
@@ -152,6 +188,9 @@ static const struct ble_gatt_svc_def GATT_SVCS[] = {
                       BLE_GATT_CHR_F_WRITE | BLE_GATT_CHR_F_WRITE_AUTHEN | BLE_GATT_CHR_F_WRITE_ENC},
             {.uuid = &CMD_UUID.u, .access_cb = cmd_access,
              .flags = BLE_GATT_CHR_F_WRITE | BLE_GATT_CHR_F_WRITE_AUTHEN | BLE_GATT_CHR_F_WRITE_ENC},
+            {.uuid = &PHOTO_UUID.u, .access_cb = photo_access,
+             .flags = BLE_GATT_CHR_F_WRITE | BLE_GATT_CHR_F_WRITE_NO_RSP | BLE_GATT_CHR_F_WRITE_AUTHEN |
+                      BLE_GATT_CHR_F_WRITE_ENC},
             {0},
         },
     },

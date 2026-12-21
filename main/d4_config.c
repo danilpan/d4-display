@@ -11,7 +11,7 @@
 
 static const char *const GAUGE_IDS[D4_GAUGE_COUNT] = {
     "susp_height", "coolant", "oil_temp", "trans_temp", "oil_level", "compressor_temp", "gallery_pressure",
-    "rpm", "speed", "map", "intake_temp", "engine_load", "throttle", "ignition_angle", "est_gear", "terrain",
+    "rpm", "speed", "map", "intake_temp", "engine_load", "throttle", "ignition_angle", "est_gear", "terrain", "photo",
 };
 static const char *const TEMP_IDS[] = {"C", "F"};
 static const char *const PRESSURE_IDS[] = {"bar", "psi", "kpa"};

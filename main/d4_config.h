@@ -26,6 +26,7 @@ typedef enum {
     D4_GAUGE_IGNITION_ANGLE,
     D4_GAUGE_EST_GEAR,
     D4_GAUGE_TERRAIN, // режимы езды (Terrain Response); в конец списка, чтобы не сдвигать id
+    D4_GAUGE_PHOTO,   // страница с фото из приложения
     D4_GAUGE_COUNT,
 } d4_gauge_t;
 

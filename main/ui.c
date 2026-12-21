@@ -3,6 +3,8 @@
 #include "suspension_view.h"
 #include "terrain_view.h"
 #include "gauge_view.h"
+#include "photo_view.h"
+#include "attitude.h"
 #include "d4_config.h"
 #include "ble_link.h"
 #include <stdio.h>
@@ -41,12 +43,14 @@ static const struct {
     {D4_GAUGE_EST_GEAR,        {"GEAR",           GV_PLAIN,        "",       0,   0,   6, NAN, NAN}},
 };
 #define GAUGE_N      (sizeof(GAUGES) / sizeof(GAUGES[0]))
-#define WIDGET_COUNT (2 + GAUGE_N)
+#define PHOTO_PAGE   (2 + GAUGE_N)
+#define WIDGET_COUNT (3 + GAUGE_N)
 static gauge_view_t *s_gauge_views[GAUGE_N];
 
 static d4_gauge_t impl_gauge(int w) {
     if (w == 0) return D4_GAUGE_SUSP_HEIGHT;
     if (w == 1) return D4_GAUGE_TERRAIN;
+    if (w == PHOTO_PAGE) return D4_GAUGE_PHOTO;
     return GAUGES[w - 2].id;
 }
 static uint8_t s_active[WIDGET_COUNT]; // индексы страниц включённых виджетов, в порядке показа
@@ -218,14 +222,18 @@ void ui_apply_config(const d4_config_t *cfg) {
 
 // ---- Экран настроек (минимум: привязка телефонов) ---------------------------
 
+static char s_att_msg[40]; // итог последней калибровки крена (показывается вместо строки Pairing)
+
 static void settings_refresh(void) {
     if (!s_in_settings) return;
     char b[96];
     if (!ble_link_is_up()) {
         snprintf(b, sizeof b, "Bluetooth is off");
     } else {
-        snprintf(b, sizeof b, "Phones paired: %d\nPairing: %s", ble_link_bond_count(),
-                 ble_link_pairing_open() ? "OPEN" : "closed");
+        char second[40];
+        if (s_att_msg[0]) snprintf(second, sizeof second, "%s", s_att_msg);
+        else snprintf(second, sizeof second, "Pairing: %s", ble_link_pairing_open() ? "OPEN" : "closed");
+        snprintf(b, sizeof b, "Phones paired: %d\n%s", ble_link_bond_count(), second);
     }
     lv_label_set_text(s_settings_status, b);
 }
@@ -234,6 +242,7 @@ static void settings_timer_cb(lv_timer_t *t) { (void)t; settings_refresh(); }
 
 static void settings_show(bool on) {
     s_in_settings = on;
+    s_att_msg[0] = 0;
     if (on) {
         lv_obj_remove_flag(s_settings_page, LV_OBJ_FLAG_HIDDEN);
         settings_refresh();
@@ -244,6 +253,13 @@ static void settings_show(bool on) {
 
 static void on_pair_btn(lv_event_t *e) { (void)e; ble_link_open_pairing(120); settings_refresh(); }
 static void on_forget_btn(lv_event_t *e) { (void)e; ble_link_forget_all(); settings_refresh(); }
+static void on_calibrate_btn(lv_event_t *e) {
+    (void)e;
+    float r, p;
+    if (attitude_calibrate(&r, &p) == ESP_OK) snprintf(s_att_msg, sizeof s_att_msg, "Level set: %.1f / %.1f", r, p);
+    else snprintf(s_att_msg, sizeof s_att_msg, "Calibration failed");
+    settings_refresh();
+}
 static void on_back_btn(lv_event_t *e) { (void)e; settings_show(false); }
 
 static void on_long_press(lv_event_t *e) {
@@ -276,9 +292,10 @@ static void settings_create(lv_obj_t *parent) {
     lv_obj_set_style_text_align(s_settings_status, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_set_width(s_settings_status, 300);
     lv_obj_align(s_settings_status, LV_ALIGN_TOP_MID, 0, 95);
-    make_button(s_settings_page, "Pair new phone", 165, on_pair_btn);
-    make_button(s_settings_page, "Forget all phones", 230, on_forget_btn);
-    make_button(s_settings_page, "Back", 295, on_back_btn);
+    make_button(s_settings_page, "Pair new phone", 145, on_pair_btn);
+    make_button(s_settings_page, "Forget all phones", 203, on_forget_btn);
+    make_button(s_settings_page, "Calibrate attitude", 261, on_calibrate_btn);
+    make_button(s_settings_page, "Back", 319, on_back_btn);
     lv_obj_add_flag(s_settings_page, LV_OBJ_FLAG_HIDDEN);
     lv_timer_create(settings_timer_cb, 500, NULL);
 }
@@ -311,6 +328,8 @@ void ui_show_passkey(uint32_t code) {
 }
 
 void ui_hide_passkey(void) { lv_obj_add_flag(s_passkey_overlay, LV_OBJ_FLAG_HIDDEN); }
+
+void ui_photo_refresh(void) { photo_view_refresh(); }
 
 void ui_set_gauge(d4_gauge_t id, bool valid, float value) {
     for (unsigned g = 0; g < GAUGE_N; g++) {
@@ -355,6 +374,8 @@ void ui_init(void) {
         s_widgets[2 + g] = make_page(s_content);
         s_gauge_views[g] = gauge_view_create(s_widgets[2 + g], &GAUGES[g].cfg);
     }
+    s_widgets[PHOTO_PAGE] = make_page(s_content);
+    photo_view_create(s_widgets[PHOTO_PAGE]);
     suspension_view_set(NAN, NAN, NAN, NAN);
     dots_create(s_content); // поверх страниц
 

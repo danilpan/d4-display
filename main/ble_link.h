@@ -17,6 +17,7 @@ typedef enum {
     BLE_LINK_EVT_SET_TIME,
     BLE_LINK_EVT_PASSKEY,   // показать на экране код сопряжения (passkey)
     BLE_LINK_EVT_PAIR_DONE, // сопряжение закончилось (успех/отказ/разрыв) - убрать код с экрана
+    BLE_LINK_EVT_PHOTO,     // новое фото принято и проверено - перерисовать страницу-фото
 } ble_link_evt_type_t;
 
 typedef struct {

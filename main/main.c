@@ -62,6 +62,7 @@
 #include "health.h"
 #include "i2c_bus.h"
 #include "imu_qmi8658.h"
+#include "attitude.h"
 #include "lcd_co5300.h"
 #include "lv_port.h"
 #include "power_mode.h"
@@ -106,6 +107,8 @@ static void handle_ble_event(const ble_link_evt_t *e, bool ui_ok, esp_err_t rtc_
     } else if (e->type == BLE_LINK_EVT_PASSKEY) {
         printf("# ble: pairing code shown on screen\n");
         if (ui_ok) ui_show_passkey(e->passkey);
+    } else if (e->type == BLE_LINK_EVT_PHOTO) {
+        if (ui_ok) ui_photo_refresh();
     } else if (e->type == BLE_LINK_EVT_PAIR_DONE) {
         if (ui_ok) ui_hide_passkey();
     } else if (e->type == BLE_LINK_EVT_SET_TIME) {
@@ -251,7 +254,7 @@ void app_main(void) {
 
             if (imu_err == ESP_OK) {
                 float roll, pitch;
-                if (imu_qmi8658_read_tilt(&roll, &pitch) == ESP_OK) {
+                if (attitude_read(&roll, &pitch) == ESP_OK) {
                     printf("roll=%.1f pitch=%.1f\n", roll, pitch);
                 }
             }
