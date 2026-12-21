@@ -34,3 +34,7 @@ CONFIG_BT_NIMBLE_ROLE_CENTRAL=n
 CONFIG_BT_NIMBLE_ROLE_OBSERVER=n
 CONFIG_BT_NIMBLE_ATT_PREFERRED_MTU=517
 CONFIG_BT_NIMBLE_NVS_PERSIST=y
+
+# Флеш платы Waveshare ESP32-S3-Touch-AMOLED-1.75 - 16 МБ (проверить `esptool flash-id`
+# при первой прошивке); нужен под раздел картинок terrain.
+CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y

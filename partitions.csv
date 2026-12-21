@@ -5,3 +5,6 @@
 nvs,      data, nvs,     ,        0x6000,
 phy_init, data, phy,     ,        0x1000,
 factory,  app,  factory, ,        0x1F0000,
+# Картинки Terrain Response: сырой RGB565, 5 x 466 x 466 x 2 = 2 171 560 Б,
+# читаются через esp_partition_mmap (см. terrain_assets.c). Нужен флеш 16 МБ.
+terrain,  data, 0x40,    0x200000, 0x230000,

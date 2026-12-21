@@ -1,6 +1,6 @@
 #include "terrain_view.h"
 #include "d4_protocol.h"
-#include "susp_topo.h"
+#include "terrain_assets.h"
 
 // Шрифт генерируется локально из eurostile-lt-bold.ttf:
 //   npx lv_font_conv --font eurostile-lt-bold.ttf --size 30 --bpp 4 --format lvgl
@@ -28,8 +28,12 @@ static const mode_t_ MODES[] = {
 };
 #define MODE_COUNT ((int)(sizeof(MODES) / sizeof(MODES[0])))
 
+#define IMG_SIZE 466
 static lv_obj_t *s_name;
-static lv_obj_t *s_dot[MODE_COUNT];
+static lv_obj_t *s_title[2], *s_rule;
+static lv_obj_t *s_img;
+static lv_image_dsc_t s_dsc[MODE_COUNT];
+static bool s_have_images;
 
 static lv_obj_t *label(lv_obj_t *p, const char *s, int32_t cx, int32_t y) {
     lv_obj_t *l = lv_label_create(p);
@@ -51,30 +55,37 @@ void terrain_view_create(lv_obj_t *parent) {
     lv_obj_set_style_bg_opa(root, LV_OPA_COVER, 0);
     lv_obj_remove_flag(root, LV_OBJ_FLAG_SCROLLABLE);
 
-    for (int i = 0; i < susp_topo_line_count; i++) {
-        lv_obj_t *ln = lv_line_create(root);
-        lv_line_set_points(ln, susp_topo_lines[i].pts, susp_topo_lines[i].n);
-        lv_obj_set_style_line_color(ln, lv_color_hex(COL_TOPO), 0);
-        lv_obj_set_style_line_width(ln, 1, 0);
-    }
-
     // Заголовок - как на экране подвески (строки на y=118/166 по базовой линии).
-    label(root, "TERRAIN", 233, 118 - 30);
+    s_title[0] = label(root, "TERRAIN", 233, 118 - 30);
     lv_obj_t *rule = lv_obj_create(root);
+    s_rule = rule;
     lv_obj_remove_style_all(rule);
     lv_obj_set_pos(rule, 140, 130);
     lv_obj_set_size(rule, 186, 2);
     lv_obj_set_style_bg_color(rule, lv_color_hex(COL_TEXT), 0);
     lv_obj_set_style_bg_opa(rule, LV_OPA_COVER, 0);
-    label(root, "RESPONSE", 233, 166 - 30);
+    s_title[1] = label(root, "RESPONSE", 233, 166 - 30);
 
     s_name = label(root, "--", 233, 215);
 
-    for (int i = 0; i < MODE_COUNT; i++) {
-        s_dot[i] = lv_obj_create(root);
-        lv_obj_remove_style_all(s_dot[i]);
-        lv_obj_set_style_radius(s_dot[i], LV_RADIUS_CIRCLE, 0);
-        lv_obj_set_style_bg_opa(s_dot[i], LV_OPA_COVER, 0);
+    // Готовые картинки режимов (дизайн владельца, текст внутри картинки).
+    // Нет картинок - остаётся временный текстовый вариант выше.
+    const unsigned char *data = terrain_assets_data();
+    if (data) {
+        for (int i = 0; i < MODE_COUNT; i++) {
+            lv_image_dsc_t *d = &s_dsc[i];
+            d->header.magic = LV_IMAGE_HEADER_MAGIC;
+            d->header.cf = LV_COLOR_FORMAT_RGB565;
+            d->header.w = IMG_SIZE;
+            d->header.h = IMG_SIZE;
+            d->header.stride = IMG_SIZE * 2;
+            d->data_size = IMG_SIZE * IMG_SIZE * 2;
+            d->data = data + (size_t)i * IMG_SIZE * IMG_SIZE * 2;
+        }
+        s_img = lv_image_create(root);
+        lv_obj_set_pos(s_img, 0, 0);
+        lv_obj_add_flag(s_img, LV_OBJ_FLAG_HIDDEN);
+        s_have_images = true;
     }
     terrain_view_set(false, 0);
 }
@@ -87,10 +98,12 @@ void terrain_view_set(bool valid, uint8_t raw) {
         }
     }
     lv_label_set_text(s_name, active >= 0 ? MODES[active].name : "--");
-    for (int i = 0; i < MODE_COUNT; i++) {
-        int r = (i == active) ? 9 : 5;
-        lv_obj_set_size(s_dot[i], r * 2, r * 2);
-        lv_obj_set_pos(s_dot[i], 233 + (i - (MODE_COUNT - 1) / 2) * 38 - r, 365 - r);
-        lv_obj_set_style_bg_color(s_dot[i], lv_color_hex(i == active ? COL_ACTIVE : COL_DIM), 0);
+    if (s_have_images) {
+        if (active >= 0) {
+            lv_image_set_src(s_img, &s_dsc[active]);
+            lv_obj_remove_flag(s_img, LV_OBJ_FLAG_HIDDEN);
+        } else {
+            lv_obj_add_flag(s_img, LV_OBJ_FLAG_HIDDEN);
+        }
     }
 }
