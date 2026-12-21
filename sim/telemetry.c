@@ -10,6 +10,7 @@
 void telemetry_reset(sim_telemetry_t *t) {
     memset(t, 0, sizeof(*t));
     t->rpm = t->coolant = t->speed = t->oil = t->steer = t->trans = NAN;
+    for (int i = 0; i < 16; i++) t->g[i] = NAN;
     t->fl = t->fr = t->rl = t->rr = NAN;
 }
 
@@ -35,6 +36,7 @@ int telemetry_apply_line(sim_telemetry_t *t, const char *line) {
         else if (!strcmp(k, "rl")) t->rl = f;
         else if (!strcmp(k, "rr")) t->rr = f;
         else if (!strcmp(k, "terrain")) snprintf(t->terrain, sizeof(t->terrain), "%s", v);
+        else if (k[0] == 'g' && k[1] >= '0' && k[1] <= '9') { int id = atoi(k + 1); if (id < 16) t->g[id] = f; else continue; }
         else if (!strcmp(k, "gear")) snprintf(t->gear, sizeof(t->gear), "%s", v);
         else continue;
         n++;

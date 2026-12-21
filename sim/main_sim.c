@@ -100,6 +100,14 @@ static void hud_update(const sim_telemetry_t *t) {
 }
 
 // Строка режима из проигрывателя лога -> байт 7 кадра 0x422 (как в прошивке).
+static void apply_gauges(const sim_telemetry_t *t) {
+    for (int id = 0; id < 16; id++) if (!isnan(t->g[id])) ui_set_gauge((d4_gauge_t)id, true, t->g[id]);
+    ui_set_gauge(D4_GAUGE_RPM, !isnan(t->rpm), t->rpm);
+    ui_set_gauge(D4_GAUGE_COOLANT, !isnan(t->coolant), t->coolant);
+    ui_set_gauge(D4_GAUGE_SPEED, !isnan(t->speed), t->speed);
+    ui_set_gauge(D4_GAUGE_OIL_LEVEL, !isnan(t->oil), t->oil);
+}
+
 static void apply_terrain(const char *t) {
     static const struct { const char *n; uint8_t raw; } M[] = {
         {"normal", 0x60}, {"snow", 0x61}, {"sand", 0x63}, {"mud", 0x64}, {"rocks", 0x6B}};
@@ -164,6 +172,7 @@ int main(int argc, char **argv) {
     ui_set_suspension(tel.fl, tel.fr, tel.rl, tel.rr);
     apply_terrain(tel.terrain);
     ui_set_trans_temp(!isnan(tel.trans), tel.trans);
+    apply_gauges(&tel);
 
     time_t now = time(NULL);
     struct tm tmv;
@@ -203,6 +212,7 @@ int main(int argc, char **argv) {
             ui_set_suspension(tel.fl, tel.fr, tel.rl, tel.rr);
     apply_terrain(tel.terrain);
     ui_set_trans_temp(!isnan(tel.trans), tel.trans);
+    apply_gauges(&tel);
             if (verbose)
                 fprintf(stderr, "t=%.1f rpm=%.0f coolant=%.0f oil=%.1f steer=%.1f fl=%.0f fr=%.0f rl=%.0f rr=%.0f terrain=%s gear=%s\n",
                         tel.t_log, tel.rpm, tel.coolant, tel.oil, tel.steer, tel.fl, tel.fr, tel.rl, tel.rr,

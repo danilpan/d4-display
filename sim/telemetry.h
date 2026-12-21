@@ -9,6 +9,7 @@ typedef struct {
     float rpm, coolant, speed, oil, steer;
     float trans; // температура АКПП, °C
     float fl, fr, rl, rr; // высота подвески по углам
+    float g[16]; // произвольный виджет по id (gN=значение), NAN - нет данных
     char terrain[12];
     char gear[4];
 } sim_telemetry_t;

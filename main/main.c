@@ -81,6 +81,10 @@ static volatile d4_terrain_msg_t s_terrain_rx;
 static volatile bool s_terrain_new;
 static volatile d4_trans_temp_msg_t s_trans_rx;
 static volatile bool s_trans_new;
+static volatile d4_telemetry_msg_t s_tel_rx;
+static volatile bool s_tel_new;
+static volatile d4_air_msg_t s_air_rx;
+static volatile bool s_air_new;
 
 static d4_config_t s_cfg; // настройки из приложения (NVS), см. d4_config.h
 static bool s_ble_up;
@@ -134,6 +138,11 @@ static void espnow_rx_cb(const uint8_t *data, size_t len) {
                t->seq, t->rpm, t->vehicle_speed_kmh, t->coolant_temp_c, t->intake_map_kpa,
                t->intake_air_temp_c, t->engine_load_pct, t->throttle_pos_pct,
                t->timing_advance_deg, t->vbat_v, t->dtc_count, t->valid_mask, t->flags);
+        memcpy((void *)&s_tel_rx, data, sizeof(d4_telemetry_msg_t));
+        s_tel_new = true;
+    } else if (type == D4_MSG_AIR && len >= sizeof(d4_air_msg_t)) {
+        memcpy((void *)&s_air_rx, data, sizeof(d4_air_msg_t));
+        s_air_new = true;
     } else if (type == D4_MSG_SUSPENSION && len >= sizeof(d4_suspension_msg_t)) {
         memcpy((void *)&s_susp_rx, data, sizeof(d4_suspension_msg_t));
         s_susp_new = true;
@@ -277,6 +286,28 @@ void app_main(void) {
             memcpy(&t, (const void *)&s_trans_rx, sizeof(t));
             s_trans_new = false;
             ui_set_trans_temp(t.valid != 0, t.temp_c);
+        }
+
+        if (ui_ok && s_tel_new) {
+            d4_telemetry_msg_t t;
+            memcpy(&t, (const void *)&s_tel_rx, sizeof(t));
+            s_tel_new = false;
+            ui_set_gauge(D4_GAUGE_COOLANT, t.valid_mask & D4_VALID_COOLANT_TEMP, t.coolant_temp_c);
+            ui_set_gauge(D4_GAUGE_RPM, t.valid_mask & D4_VALID_RPM, t.rpm);
+            ui_set_gauge(D4_GAUGE_SPEED, t.valid_mask & D4_VALID_VEHICLE_SPEED, t.vehicle_speed_kmh);
+            ui_set_gauge(D4_GAUGE_MAP, t.valid_mask & D4_VALID_INTAKE_MAP, t.intake_map_kpa);
+            ui_set_gauge(D4_GAUGE_INTAKE_TEMP, t.valid_mask & D4_VALID_INTAKE_AIR_TEMP, t.intake_air_temp_c);
+            ui_set_gauge(D4_GAUGE_ENGINE_LOAD, t.valid_mask & D4_VALID_ENGINE_LOAD, t.engine_load_pct);
+            ui_set_gauge(D4_GAUGE_THROTTLE, t.valid_mask & D4_VALID_THROTTLE_POS, t.throttle_pos_pct);
+            ui_set_gauge(D4_GAUGE_IGNITION_ANGLE, t.valid_mask & D4_VALID_TIMING_ADVANCE, t.timing_advance_deg);
+        }
+
+        if (ui_ok && s_air_new) {
+            d4_air_msg_t a;
+            memcpy(&a, (const void *)&s_air_rx, sizeof(a));
+            s_air_new = false;
+            ui_set_gauge(D4_GAUGE_GALLERY_PRESSURE, a.valid_mask & D4_AIR_PRESSURE, (float)a.pressure_raw);
+            ui_set_gauge(D4_GAUGE_COMPRESSOR_TEMP, a.valid_mask & D4_AIR_COMP_TEMP, a.comp_temp_c);
         }
 
         if (ui_ok && s_terrain_new) {

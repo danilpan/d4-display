@@ -6,7 +6,7 @@
 // Шрифты генерируются локально из eurostile-lt-bold.ttf (лицензия не
 // разрешает коммитить):
 //   npx lv_font_conv --font eurostile-lt-bold.ttf --size 50 --bpp 4 --format lvgl
-//     --range 0x30-0x39,0x2D --lv-include lvgl.h -o main/susp_font_50.c --lv-font-name susp_font_50
+//     --range 0x30-0x39,0x2D,0x2E --lv-include lvgl.h -o main/susp_font_50.c --lv-font-name susp_font_50
 //   ... --size 30 --symbols "4 CORNERHIGTS" -o main/susp_font_30.c --lv-font-name susp_font_30
 //   ... --size 17 --symbols "mm"             -o main/susp_font_17.c --lv-font-name susp_font_17
 extern const lv_font_t susp_font_50;

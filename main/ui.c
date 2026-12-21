@@ -14,12 +14,41 @@ static lv_obj_t *s_sync_label;
 // Навигация: часы - "домашний" экран. Двойной тап уходит в режим виджетов
 // (первый виджет) и обратно на часы; в режиме виджетов свайп влево/вправо
 // листает виджеты по кругу. На часах свайпы ничего не делают.
-// Реализованные виджеты (страницы). Новый виджет - добавить в IMPL_GAUGE[],
-// создать страницу в ui_init(). Какие из них показываются и в каком порядке -
-// решает конфигурация из приложения (ui_apply_config()).
-#define WIDGET_COUNT      3
-static const d4_gauge_t IMPL_GAUGE[WIDGET_COUNT] = {D4_GAUGE_SUSP_HEIGHT, D4_GAUGE_TERRAIN, D4_GAUGE_TRANS_TEMP};
-static gauge_view_t *s_trans_gauge;
+// Реализованные виджеты (страницы), см. GAUGES[] ниже. Какие из них
+// показываются и в каком порядке - решает конфигурация из приложения
+// (ui_apply_config()).
+// Страницы: 0 - подвеска, 1 - Terrain, дальше - универсальные круговые
+// индикаторы из таблицы GAUGES. Пороги - ориентировочные, уточнить по
+// реальным данным; оформление ВРЕМЕННОЕ (заменить на SVG владельца).
+static const struct {
+    d4_gauge_t id;
+    gauge_view_cfg_t cfg;
+} GAUGES[] = {
+    {D4_GAUGE_COOLANT,         {"COOLANT",        GV_TEMP,         NULL,     0,  40, 130, 105, 115}},
+    {D4_GAUGE_OIL_TEMP,        {"ENGINE OIL",     GV_TEMP,         NULL,     0,  40, 160, 130, 145}},
+    {D4_GAUGE_TRANS_TEMP,      {"TRANSMISSION",   GV_TEMP,         NULL,     0,  20, 150, 110, 130}},
+    {D4_GAUGE_OIL_LEVEL,       {"OIL LEVEL",      GV_VOLUME_L,     NULL,     1,   0,   8, NAN, NAN}},
+    {D4_GAUGE_COMPRESSOR_TEMP, {"COMPRESSOR",     GV_TEMP,         NULL,     0,   0, 120,  90, 105}},
+    // Единицы давления в канале не определены (сырое значение DID 0x3B07).
+    {D4_GAUGE_GALLERY_PRESSURE,{"AIR PRESSURE",   GV_PLAIN,        "RAW",    0,   0, 600, NAN, NAN}},
+    {D4_GAUGE_RPM,             {"RPM",            GV_PLAIN,        "RPM",    0,   0,6000,5000,5500}},
+    {D4_GAUGE_SPEED,           {"SPEED",          GV_PLAIN,        "KM/H",   0,   0, 220, NAN, NAN}},
+    {D4_GAUGE_MAP,             {"MAP",            GV_PRESSURE_KPA, NULL,     0,   0, 250, NAN, NAN}},
+    {D4_GAUGE_INTAKE_TEMP,     {"INTAKE AIR",     GV_TEMP,         NULL,     0, -20,  80,  60,  70}},
+    {D4_GAUGE_ENGINE_LOAD,     {"ENGINE LOAD",    GV_PLAIN,        "%",      0,   0, 100, NAN, NAN}},
+    {D4_GAUGE_THROTTLE,        {"THROTTLE",       GV_PLAIN,        "%",      0,   0, 100, NAN, NAN}},
+    {D4_GAUGE_IGNITION_ANGLE,  {"IGNITION",       GV_PLAIN,        "\xC2\xB0", 0, -10,  50, NAN, NAN}},
+    {D4_GAUGE_EST_GEAR,        {"GEAR",           GV_PLAIN,        "",       0,   0,   6, NAN, NAN}},
+};
+#define GAUGE_N      (sizeof(GAUGES) / sizeof(GAUGES[0]))
+#define WIDGET_COUNT (2 + GAUGE_N)
+static gauge_view_t *s_gauge_views[GAUGE_N];
+
+static d4_gauge_t impl_gauge(int w) {
+    if (w == 0) return D4_GAUGE_SUSP_HEIGHT;
+    if (w == 1) return D4_GAUGE_TERRAIN;
+    return GAUGES[w - 2].id;
+}
 static uint8_t s_active[WIDGET_COUNT]; // индексы страниц включённых виджетов, в порядке показа
 static int s_active_n;
 #define SLIDE_MS          220
@@ -161,12 +190,14 @@ static void on_gesture(lv_event_t *e) {
 // (нереализованные - расход топлива и т.п. - пропускаются, пока для них нет
 // страниц). Если открытый сейчас виджет выключили - возвращаемся на часы.
 void ui_apply_config(const d4_config_t *cfg) {
-    gauge_view_set_fahrenheit(s_trans_gauge, cfg->temp_unit == D4_TEMP_F);
+    for (unsigned g = 0; g < GAUGE_N; g++) {
+        gauge_view_set_units(s_gauge_views[g], cfg->temp_unit, cfg->pressure_unit, cfg->volume_unit);
+    }
     uint8_t prev_page = s_active_n > 0 ? s_active[s_cur_widget] : 0xFF;
     s_active_n = 0;
     for (int i = 0; i < cfg->gauge_count; i++) {
         for (int w = 0; w < WIDGET_COUNT; w++) {
-            if (IMPL_GAUGE[w] == (d4_gauge_t)cfg->gauges[i]) s_active[s_active_n++] = (uint8_t)w;
+            if (impl_gauge(w) == (d4_gauge_t)cfg->gauges[i]) s_active[s_active_n++] = (uint8_t)w;
         }
     }
     s_cur_widget = 0;
@@ -281,7 +312,16 @@ void ui_show_passkey(uint32_t code) {
 
 void ui_hide_passkey(void) { lv_obj_add_flag(s_passkey_overlay, LV_OBJ_FLAG_HIDDEN); }
 
-void ui_set_trans_temp(bool valid, float temp_c) { gauge_view_set(s_trans_gauge, valid, temp_c); }
+void ui_set_gauge(d4_gauge_t id, bool valid, float value) {
+    for (unsigned g = 0; g < GAUGE_N; g++) {
+        if (GAUGES[g].id == id) {
+            gauge_view_set(s_gauge_views[g], valid, value);
+            return;
+        }
+    }
+}
+
+void ui_set_trans_temp(bool valid, float temp_c) { ui_set_gauge(D4_GAUGE_TRANS_TEMP, valid, temp_c); }
 
 void ui_set_terrain(bool valid, uint8_t raw) { terrain_view_set(valid, raw); }
 
@@ -311,10 +351,10 @@ void ui_init(void) {
     suspension_view_create(s_widgets[0]);
     s_widgets[1] = make_page(s_content);
     terrain_view_create(s_widgets[1]);
-    s_widgets[2] = make_page(s_content);
-    // Пороги - ориентировочные для АКПП (масло ZF 6HP): уточнить по реальным данным.
-    static const gauge_view_cfg_t trans_cfg = {.title = "TRANSMISSION", .min_c = 20, .max_c = 150, .warn_c = 110, .danger_c = 130};
-    s_trans_gauge = gauge_view_create(s_widgets[2], &trans_cfg);
+    for (unsigned g = 0; g < GAUGE_N; g++) {
+        s_widgets[2 + g] = make_page(s_content);
+        s_gauge_views[g] = gauge_view_create(s_widgets[2 + g], &GAUGES[g].cfg);
+    }
     suspension_view_set(NAN, NAN, NAN, NAN);
     dots_create(s_content); // поверх страниц
 
