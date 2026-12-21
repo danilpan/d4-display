@@ -26,21 +26,21 @@ static const struct {
     d4_gauge_t id;
     gauge_view_cfg_t cfg;
 } GAUGES[] = {
-    {D4_GAUGE_COOLANT,         {"COOLANT",        GV_TEMP,         NULL,     0,  40, 130, 105, 115}},
-    {D4_GAUGE_OIL_TEMP,        {"ENGINE OIL",     GV_TEMP,         NULL,     0,  40, 160, 130, 145}},
-    {D4_GAUGE_TRANS_TEMP,      {"TRANSMISSION",   GV_TEMP,         NULL,     0,  20, 150, 110, 130}},
-    {D4_GAUGE_OIL_LEVEL,       {"OIL LEVEL",      GV_VOLUME_L,     NULL,     1,   0,   8, NAN, NAN}},
-    {D4_GAUGE_COMPRESSOR_TEMP, {"COMPRESSOR",     GV_TEMP,         NULL,     0,   0, 120,  90, 105}},
+    {D4_GAUGE_COOLANT,         {"ENGINE",        GV_TEMP,         NULL,     0,  40, 130, 105, 115, "COOLANT TEMP",   2, &gauge_icon_coolant}},
+    {D4_GAUGE_OIL_TEMP,        {"ENGINE",        GV_TEMP,         NULL,     0,  40, 160, 130, 145, "OIL TEMP",       2, NULL}},
+    {D4_GAUGE_TRANS_TEMP,      {"TRANSMISSION",  GV_TEMP,         NULL,     0,  20, 140, 110, 130, "FLUID TEMP",     3, &gauge_icon_trans}},
+    {D4_GAUGE_OIL_LEVEL,       {"ENGINE",        GV_VOLUME_L,     NULL,     1,   0,   9, NAN, NAN, "OIL LEVEL",      2, NULL}},
+    {D4_GAUGE_COMPRESSOR_TEMP, {"COMPRESSOR",    GV_TEMP,         NULL,     0,   0, 120,  90, 105, "AIR SUSPENSION", 3, &gauge_icon_compressor}},
     // Единицы давления в канале не определены (сырое значение DID 0x3B07).
-    {D4_GAUGE_GALLERY_PRESSURE,{"AIR PRESSURE",   GV_PLAIN,        "RAW",    0,   0, 600, NAN, NAN}},
-    {D4_GAUGE_RPM,             {"RPM",            GV_PLAIN,        "RPM",    0,   0,6000,5000,5500}},
-    {D4_GAUGE_SPEED,           {"SPEED",          GV_PLAIN,        "KM/H",   0,   0, 220, NAN, NAN}},
-    {D4_GAUGE_MAP,             {"MAP",            GV_PRESSURE_KPA, NULL,     0,   0, 250, NAN, NAN}},
-    {D4_GAUGE_INTAKE_TEMP,     {"INTAKE AIR",     GV_TEMP,         NULL,     0, -20,  80,  60,  70}},
-    {D4_GAUGE_ENGINE_LOAD,     {"ENGINE LOAD",    GV_PLAIN,        "%",      0,   0, 100, NAN, NAN}},
-    {D4_GAUGE_THROTTLE,        {"THROTTLE",       GV_PLAIN,        "%",      0,   0, 100, NAN, NAN}},
-    {D4_GAUGE_IGNITION_ANGLE,  {"IGNITION",       GV_PLAIN,        "\xC2\xB0", 0, -10,  50, NAN, NAN}},
-    {D4_GAUGE_EST_GEAR,        {"GEAR",           GV_PLAIN,        "",       0,   0,   6, NAN, NAN}},
+    {D4_GAUGE_GALLERY_PRESSURE,{"SUSPENSION",    GV_PLAIN,        "RAW",    0,   0, 600, NAN, NAN, "AIR PRESSURE",   2, NULL}},
+    {D4_GAUGE_RPM,             {"RPM",           GV_PLAIN,        "RPM",    0,   0,6000,5000,5500, "ENGINE SPEED",   2, NULL}},
+    {D4_GAUGE_SPEED,           {"SPEED",         GV_PLAIN,        "KM/H",   0,   0, 240, NAN, NAN, "VEHICLE",        2, NULL}},
+    {D4_GAUGE_MAP,             {"MAP",           GV_PRESSURE_KPA, NULL,     0,   0, 240, NAN, NAN, "MANIFOLD PRESS", 2, NULL}},
+    {D4_GAUGE_INTAKE_TEMP,     {"INTAKE",        GV_TEMP,         NULL,     0, -20,  70,  60,  65, "AIR TEMP",       2, NULL}},
+    {D4_GAUGE_ENGINE_LOAD,     {"ENGINE",        GV_PLAIN,        "%",      0,   0, 100, NAN, NAN, "LOAD",           2, NULL}},
+    {D4_GAUGE_THROTTLE,        {"THROTTLE",      GV_PLAIN,        "%",      0,   0, 100, NAN, NAN, "POSITION",       2, NULL}},
+    {D4_GAUGE_IGNITION_ANGLE,  {"IGNITION",      GV_PLAIN,        "\xC2\xB0", 0, -10,  50, NAN, NAN, "TIMING ADVANCE", 2, NULL}},
+    {D4_GAUGE_EST_GEAR,        {"GEAR",          GV_PLAIN,        "",       0,   0,   6, NAN, NAN, "ESTIMATED",      0, NULL}},
 };
 #define GAUGE_N      (sizeof(GAUGES) / sizeof(GAUGES[0]))
 #define PHOTO_PAGE   (2 + GAUGE_N)

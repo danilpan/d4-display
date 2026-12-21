@@ -48,6 +48,12 @@ add_executable(d4_sim
     ${MAIN}/terrain_view.c
     ${MAIN}/gauge_view.c
     ${MAIN}/terrain_font_30.c
+    ${MAIN}/gauge_icons.c
+    ${MAIN}/gauge_font_92.c
+    ${MAIN}/gauge_font_26.c
+    ${MAIN}/gauge_font_22.c
+    ${MAIN}/gauge_font_16.c
+    ${MAIN}/gauge_font_14.c
     ${MAIN}/clock_font_eurostile_68.c)
 target_include_directories(d4_sim PRIVATE ${MAIN} ${CMAKE_CURRENT_SOURCE_DIR}/inc)
 target_link_libraries(d4_sim PRIVATE lvgl)

@@ -13,6 +13,7 @@ dependencies.lock
 main/clock_font_eurostile_68.c
 main/susp_font_*.c
 main/terrain_font_*.c
+main/gauge_font_*.c
 
 # Картинки режимов Terrain Response (сырой RGB565, ~2 МБ) - генерятся из PNG
 # в ../design/ скриптом tools/gen_terrain_images.py
