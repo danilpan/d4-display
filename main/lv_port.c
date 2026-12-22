@@ -128,6 +128,11 @@ esp_err_t lv_port_init(esp_lcd_panel_handle_t panel, esp_lcd_panel_io_handle_t i
         return ESP_ERR_NO_MEM;
     }
     lv_indev_set_type(indev, LV_INDEV_TYPE_POINTER);
+    // Двойной тап в LVGL: два касания не дальше scroll_limit (по умолчанию 10 px) друг от друга и
+    // не дольше long_press_time (400 мс) между отпусканиями - для пальца на панели 466x466 слишком строго.
+    // long_press_time заодно задаёт долгое нажатие (экран настроек на часах).
+    lv_indev_set_long_press_time(indev, 600);
+    lv_indev_set_scroll_limit(indev, 24);
     lv_indev_set_read_cb(indev, touch_read_cb);
 
     return ESP_OK;

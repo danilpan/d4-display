@@ -178,13 +178,23 @@ void ui_gesture(ui_gesture_t g) {
     dots_update();
 }
 
+// LVGL считает коротким кликом любое отпускание без прокрутки - и свайп тоже (корень не
+// скроллится). Два свайпа подряд тогда давали "двойной клик" и экран прыгал на часы.
+// Поэтому двойной тап игнорируем, если только что был жест-свайп.
+#define SWIPE_DOUBLE_TAP_GUARD_MS 700
+static uint32_t s_last_swipe_tick;
+static bool s_swipe_seen;
+
 static void on_double_click(lv_event_t *e) {
     (void)e;
+    if (s_swipe_seen && lv_tick_elaps(s_last_swipe_tick) < SWIPE_DOUBLE_TAP_GUARD_MS) return;
     ui_gesture(UI_GESTURE_DOUBLE_TAP);
 }
 
 static void on_gesture(lv_event_t *e) {
     (void)e;
+    s_last_swipe_tick = lv_tick_get();
+    s_swipe_seen = true;
     lv_dir_t d = lv_indev_get_gesture_dir(lv_indev_active());
     if (d == LV_DIR_LEFT) ui_gesture(UI_GESTURE_SWIPE_LEFT);
     else if (d == LV_DIR_RIGHT) ui_gesture(UI_GESTURE_SWIPE_RIGHT);
