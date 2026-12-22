@@ -313,6 +313,12 @@ static void apply_backlight_policy(esp_lcd_panel_handle_t panel) {
     uint8_t night = (uint8_t)(day * NIGHT_BRIGHTNESS_PERCENT / 100);
     if (night < MIN_BRIGHTNESS_PERCENT) night = MIN_BRIGHTNESS_PERCENT;
     uint8_t percent = backlight_on() ? night : day;
+    // Только при изменении: цикл зовёт это ~100 раз/с, а каждый вызов - команда по QSPI + строка лога
+    static uint8_t s_applied = 0;
+    if (percent == s_applied) {
+        return;
+    }
+    s_applied = percent;
     esp_lcd_panel_co5300_set_brightness(panel, percent);
 }
 

@@ -30,6 +30,7 @@ void health_tick(uint32_t frames_total) {
     printf("# health: heap=%uK min=%uK largest=%uK dma=%uK stack_free=%uB flushes/s=%.1f up=%llus\n",
            (unsigned)(free_now / 1024), (unsigned)(free_min / 1024), (unsigned)(largest / 1024),
            (unsigned)(dma_free / 1024), (unsigned)stack_free, fps, (unsigned long long)(now / 1000000));
+    printf("# health: psram=%uK free\n", (unsigned)(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024));
     if (free_min < WARN_MIN_FREE_B) printf("# health: WARN heap minimum %uK < %uK\n", (unsigned)(free_min / 1024), WARN_MIN_FREE_B / 1024);
     if (stack_free < WARN_STACK_FREE_B) printf("# health: WARN main stack free %uB\n", (unsigned)stack_free);
 }

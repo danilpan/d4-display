@@ -9,7 +9,7 @@
 #include "lvgl.h"
 
 #define LV_TICK_PERIOD_MS 5
-#define LV_BUF_LINES      80 // как LCD_DMA_CHUNK_LINES в lcd_co5300.c - единый буфер, без двойной буферизации
+#define LV_BUF_LINES      40 // максимум; при нехватке памяти ниже перебираются меньшие. Было: 80 строк (74 КБ) не влезали: после Wi-Fi+BLE самый большой DMA-блок ~32 КБ, lv_port_init падал с NO_MEM. Единый буфер, без двойной буферизации
 
 static esp_lcd_panel_handle_t s_panel;
 static volatile uint32_t s_flush_count;
@@ -97,8 +97,18 @@ esp_err_t lv_port_init(esp_lcd_panel_handle_t panel, esp_lcd_panel_io_handle_t i
     if (disp == NULL) {
         return ESP_ERR_NO_MEM;
     }
-    size_t buf_size = (size_t)LCD_CO5300_H_RES * LV_BUF_LINES * sizeof(uint16_t);
-    void *buf = heap_caps_malloc(buf_size, MALLOC_CAP_DMA | MALLOC_CAP_8BIT);
+    // Чем больше строк в буфере, тем меньше кусков на кадр (поворот стрелок
+    // пересчитывается на каждый кусок). Берём самый большой, что влезает.
+    static const int try_lines[] = {LV_BUF_LINES, 30, 20};
+    size_t buf_size = 0;
+    void *buf = NULL;
+    for (size_t i = 0; i < sizeof(try_lines) / sizeof(try_lines[0]) && buf == NULL; i++) {
+        buf_size = (size_t)LCD_CO5300_H_RES * try_lines[i] * sizeof(uint16_t);
+        buf = heap_caps_malloc(buf_size, MALLOC_CAP_DMA | MALLOC_CAP_8BIT);
+        if (buf != NULL) {
+            printf("# lvgl: draw buffer %d lines (%u KB)\n", try_lines[i], (unsigned)(buf_size / 1024));
+        }
+    }
     if (buf == NULL) {
         return ESP_ERR_NO_MEM;
     }
