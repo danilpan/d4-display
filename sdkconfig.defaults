@@ -58,3 +58,8 @@ CONFIG_ESP_WIFI_DYNAMIC_RX_BUFFER_NUM=12
 CONFIG_ESP_WIFI_DYNAMIC_TX_BUFFER_NUM=8
 CONFIG_ESP_WIFI_STATIC_RX_BUFFER_NUM=6
 CONFIG_ESP_WIFI_MGMT_SBUF_NUM=8
+
+# --- Скорость рендера (2026-12-22): по профилю lv_timer_handler занимал 80% времени, кадры 160-1650 мс,
+# из-за чего тач опрашивался с задержкой. Было -Og (DEBUG) и 160 МГц.
+CONFIG_COMPILER_OPTIMIZATION_PERF=y
+CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y

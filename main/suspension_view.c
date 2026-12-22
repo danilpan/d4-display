@@ -1,5 +1,6 @@
 #include "suspension_view.h"
 #include "susp_topo.h"
+#include "topo_bg.h"
 #include <math.h>
 #include <stdio.h>
 
@@ -59,7 +60,9 @@ void suspension_view_create(lv_obj_t *parent) {
     lv_obj_set_style_bg_opa(root, LV_OPA_COVER, 0);
     lv_obj_remove_flag(root, LV_OBJ_FLAG_SCROLLABLE);
 
-    for (int i = 0; i < susp_topo_line_count; i++) {
+    const lv_image_dsc_t *topo = topo_bg_get();
+    if (topo) lv_obj_set_style_bg_image_src(root, topo, 0); // готовый фон вместо ~33 объектов lv_line
+    for (int i = 0; topo == NULL && i < susp_topo_line_count; i++) {
         lv_obj_t *ln = lv_line_create(root);
         lv_line_set_points(ln, susp_topo_lines[i].pts, susp_topo_lines[i].n);
         lv_obj_set_style_line_color(ln, lv_color_hex(COL_TOPO), 0);

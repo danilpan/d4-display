@@ -1,5 +1,6 @@
 #include "gauge_view.h"
 #include "susp_topo.h"
+#include "topo_bg.h"
 #include "d4_config.h"
 #include <math.h>
 #include <stdio.h>
@@ -179,7 +180,8 @@ static void dial_draw(lv_event_t *e) {
     d.color = lv_color_hex(COL_TOPO);
     d.width = 1;
     d.opa = LV_OPA_COVER;
-    for (int i = 0; i < susp_topo_line_count; i++) {
+    // Фон уже готовой картинкой (bg_image_src корня) - линии только как запасной путь без PSRAM
+    for (int i = 0; topo_bg_get() == NULL && i < susp_topo_line_count; i++) {
         const lv_point_precise_t *p = susp_topo_lines[i].pts;
         for (uint32_t k = 1; k < susp_topo_lines[i].n; k++) {
             d.p1.x = (float)a.x1 + p[k - 1].x;
@@ -236,6 +238,8 @@ gauge_view_t *gauge_view_create(lv_obj_t *parent, const gauge_view_cfg_t *cfg) {
     lv_obj_set_pos(root, 0, 0);
     lv_obj_set_style_bg_color(root, lv_color_hex(COL_BG), 0);
     lv_obj_set_style_bg_opa(root, LV_OPA_COVER, 0);
+    const lv_image_dsc_t *topo = topo_bg_get();
+    if (topo) lv_obj_set_style_bg_image_src(root, topo, 0);
     lv_obj_remove_flag(root, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_add_event_cb(root, dial_draw, LV_EVENT_DRAW_MAIN, g);
 

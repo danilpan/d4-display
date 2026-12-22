@@ -92,7 +92,17 @@ void power_mode_gpio_init(void) {
     gpio_config(&backlight_cfg);
 }
 
+// 1 = режим стоянки отключён: зажигание считается включённым всегда, дисплей
+// никогда не уходит в глубокий сон (отладка на столе, перемычка не нужна).
+// Для боевой прошивки поставить 0 (или -DD4_PARKING_DISABLED=0).
+#ifndef D4_PARKING_DISABLED
+#define D4_PARKING_DISABLED 1
+#endif
+
 bool power_mode_ignition_on(void) {
+#if D4_PARKING_DISABLED
+    return true;
+#endif
     return rtc_gpio_get_level(BOARD_IGNITION_SENSE_GPIO) == 0;
 }
 
