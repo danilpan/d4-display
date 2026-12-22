@@ -66,36 +66,31 @@ static lv_obj_t *make_hand(lv_obj_t *parent, uint8_t *buf, int32_t base_w, int32
     lv_obj_t *canvas = lv_canvas_create(parent);
     lv_obj_set_style_border_width(canvas, 0, 0);
     lv_canvas_set_buffer(canvas, buf, base_w, length, LV_COLOR_FORMAT_ARGB8888);
-    lv_canvas_fill_bg(canvas, lv_color_black(), LV_OPA_TRANSP);
-
-    lv_layer_t layer;
-    lv_canvas_init_layer(canvas, &layer);
-
-    lv_draw_triangle_dsc_t tri;
-    lv_draw_triangle_dsc_init(&tri);
-    tri.color = face_color();
-    tri.opa = LV_OPA_COVER;
-
-    int32_t tip_x0 = (base_w - tip_w) / 2;
-    int32_t tip_x1 = tip_x0 + tip_w;
-
-    tri.p[0].x = 0;
-    tri.p[0].y = length;
-    tri.p[1].x = base_w;
-    tri.p[1].y = length;
-    tri.p[2].x = tip_x1;
-    tri.p[2].y = 0;
-    lv_draw_triangle(&layer, &tri);
-
-    tri.p[0].x = 0;
-    tri.p[0].y = length;
-    tri.p[1].x = tip_x1;
-    tri.p[1].y = 0;
-    tri.p[2].x = tip_x0;
-    tri.p[2].y = 0;
-    lv_draw_triangle(&layer, &tri);
-
-    lv_canvas_finish_layer(canvas, &layer);
+    // Трапецию растеризуем сами (суперсэмплинг 4x4, покрытие -> альфа): две заливки
+    // lv_draw_triangle давали видимый шов по общей диагонали (края сглаживались раздельно).
+    const lv_color_t fc = face_color();
+    for (int32_t y = 0; y < length; y++) {
+        float t = ((float)y + 0.5f) / (float)length;           // 0 - кончик, 1 - база
+        for (int32_t x = 0; x < base_w; x++) {
+            int cover = 0;
+            for (int sy = 0; sy < 4; sy++) {
+                float py = ((float)y + (sy + 0.5f) / 4.0f) / (float)length;
+                float w = (float)tip_w + (float)(base_w - tip_w) * py;
+                float xl = ((float)base_w - w) * 0.5f;
+                for (int sx = 0; sx < 4; sx++) {
+                    float px = (float)x + (sx + 0.5f) / 4.0f;
+                    if (px >= xl && px <= xl + w) cover++;
+                }
+            }
+            (void)t;
+            uint8_t *p = buf + ((size_t)y * (size_t)base_w + (size_t)x) * 4;
+            p[0] = fc.blue;
+            p[1] = fc.green;
+            p[2] = fc.red;
+            p[3] = (uint8_t)(cover * 255 / 16);
+        }
+    }
+    lv_obj_invalidate(canvas);
 
     lv_obj_set_pos(canvas, PANEL_CENTER - base_w / 2, PANEL_CENTER - length);
     lv_obj_set_style_transform_pivot_x(canvas, base_w / 2, 0);

@@ -45,3 +45,7 @@ void gauge_view_set(gauge_view_t *g, bool valid, float value);
 // Единицы показа из настроек (перевод только для отображения; шкала и пороги
 // остаются в базовых единицах).
 void gauge_view_set_units(gauge_view_t *g, int temp_unit, int pressure_unit, int volume_unit);
+
+// Запекает фон страницы (кольцо, засечки, подписи) в буфер PSRAM - вызвать перед первым показом.
+// Идемпотентно; без PSRAM страница рисуется на лету (медленнее).
+void gauge_view_prepare(gauge_view_t *g);

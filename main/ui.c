@@ -124,7 +124,10 @@ static void set_x_cb(void *obj, int32_t x) { lv_obj_set_x((lv_obj_t *)obj, x); }
 
 static void hide_cb(lv_anim_t *a) { lv_obj_add_flag((lv_obj_t *)a->var, LV_OBJ_FLAG_HIDDEN); }
 
+static void prepare_page(lv_obj_t *page);
+
 static void slide(lv_obj_t *from, lv_obj_t *to, int dir) { // dir=+1: новый виджет приезжает справа
+    prepare_page(to);
     lv_obj_remove_flag(to, LV_OBJ_FLAG_HIDDEN);
     lv_anim_delete(from, set_x_cb);
     lv_anim_delete(to, set_x_cb);
@@ -142,7 +145,15 @@ static void slide(lv_obj_t *from, lv_obj_t *to, int dir) { // dir=+1: новый
     lv_anim_start(&a);
 }
 
+// Запекает фон шкалы перед первым показом страницы (см. gauge_view_prepare).
+static void prepare_page(lv_obj_t *page) {
+    for (unsigned g = 0; g < GAUGE_N; g++) {
+        if (s_widgets[2 + g] == page) gauge_view_prepare(s_gauge_views[g]);
+    }
+}
+
 static void show_only(lv_obj_t *page) {
+    prepare_page(page);
     lv_obj_t *all[WIDGET_COUNT + 1] = {s_clock_page};
     for (int i = 0; i < WIDGET_COUNT; i++) all[i + 1] = s_widgets[i];
     for (int i = 0; i < WIDGET_COUNT + 1; i++) {

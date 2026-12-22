@@ -1,6 +1,8 @@
 #include "gauge_view.h"
 #include "susp_topo.h"
 #include "topo_bg.h"
+#include "esp_heap_caps.h"
+#include <string.h>
 #include "d4_config.h"
 #include <math.h>
 #include <stdio.h>
@@ -42,6 +44,11 @@ struct gauge_view {
     int temp_unit, pressure_unit, volume_unit;
     bool valid;
     float val;
+    // Готовый фон страницы (топография + кольцо с зонами + засечки + подписи), RGB565 в PSRAM.
+    // Строится при первом показе страницы (gauge_view_prepare) и при смене единиц.
+    uint16_t *dial;
+    lv_image_dsc_t dial_dsc;
+    bool baked;
 };
 
 static lv_obj_t *label(lv_obj_t *p, const lv_font_t *f, lv_color_t c) {
@@ -167,10 +174,139 @@ static void tick(lv_layer_t *layer, const lv_area_t *a, float deg, float r0, flo
     lv_draw_line(layer, &d);
 }
 
+
+// ---- Запечённый фон: кольцо, засечки и подписи один раз в буфер, а не 3 дуги + ~15 наклонных
+// линий + подписи на каждом куске каждого кадра. ----
+#define DW 466
+#define DH 466
+
+static void blend_px(uint16_t *px, int x, int y, uint32_t col, float a) {
+    if (x < 0 || y < 0 || x >= DW || y >= DH || a <= 0.0f) return;
+    if (a > 1.0f) a = 1.0f;
+    uint16_t o = px[y * DW + x];
+    int r = (o >> 11) & 31, g = (o >> 5) & 63, b = o & 31;
+    int tr = (col >> 19) & 31, tg = (col >> 10) & 63, tb = (col >> 3) & 31;
+    r += (int)((tr - r) * a + (tr >= r ? 0.5f : -0.5f));
+    g += (int)((tg - g) * a + (tg >= g ? 0.5f : -0.5f));
+    b += (int)((tb - b) * a + (tb >= b ? 0.5f : -0.5f));
+    px[y * DW + x] = (uint16_t)((r << 11) | (g << 5) | b);
+}
+
+static float clamp01(float v) { return v < 0 ? 0 : v > 1 ? 1 : v; }
+
+// Тонкая линия заданной ширины с покрытием по расстоянию до отрезка.
+static void thick_line(uint16_t *px, float x0, float y0, float x1, float y1, float w, uint32_t col) {
+    float minx = fminf(x0, x1) - w - 1, maxx = fmaxf(x0, x1) + w + 1;
+    float miny = fminf(y0, y1) - w - 1, maxy = fmaxf(y0, y1) + w + 1;
+    float vx = x1 - x0, vy = y1 - y0, len2 = vx * vx + vy * vy;
+    for (int y = (int)floorf(miny); y <= (int)ceilf(maxy); y++) {
+        for (int x = (int)floorf(minx); x <= (int)ceilf(maxx); x++) {
+            float dx = (float)x + 0.5f - x0, dy = (float)y + 0.5f - y0;
+            float t = len2 > 0 ? clamp01((dx * vx + dy * vy) / len2) : 0;
+            float ex = dx - t * vx, ey = dy - t * vy;
+            float dist = sqrtf(ex * ex + ey * ey);
+            blend_px(px, x, y, col, clamp01(w * 0.5f + 0.5f - dist));
+        }
+    }
+}
+
+static void bake_tick(uint16_t *px, float deg, float r0, float r1, uint32_t col) {
+    float t = deg * (float)M_PI / 180.0f;
+    thick_line(px, CX + r0 * cosf(t), CY + r0 * sinf(t), CX + r1 * cosf(t), CY + r1 * sinf(t), 2.0f, col);
+}
+
+// Тонкое кольцо шириной 4 (внешний радиус RING_R) тремя зонами: норма / предупреждение / опасность.
+static void bake_ring(uint16_t *px, const gauge_view_t *g) {
+    float end = ARC_START + ARC_SWEEP;
+    float wa = isnan(g->cfg.warn) ? end : angle_of(g, g->cfg.warn);
+    float da = isnan(g->cfg.danger) ? end : angle_of(g, g->cfg.danger);
+    const float rc = RING_R - 2.0f; // центральная линия
+    for (int y = CY - RING_R - 2; y <= CY + RING_R + 2; y++) {
+        for (int x = CX - RING_R - 2; x <= CX + RING_R + 2; x++) {
+            float dx = (float)x + 0.5f - CX, dy = (float)y + 0.5f - CY;
+            float d = sqrtf(dx * dx + dy * dy);
+            float cov = clamp01(2.5f - fabsf(d - rc));
+            if (cov <= 0) continue;
+            float a = atan2f(dy, dx) * 180.0f / (float)M_PI;
+            if (a < 0) a += 360.0f;
+            float rel = a - ARC_START;
+            if (rel < 0) rel += 360.0f;
+            if (rel > ARC_SWEEP) continue;
+            float ang = ARC_START + rel;
+            uint32_t col = ang < wa ? COL_RING : ang < da ? COL_WARN : COL_DANGER;
+            blend_px(px, x, y, col, cov);
+        }
+    }
+}
+
+static void bake_dial(gauge_view_t *g) {
+    size_t bytes = (size_t)DW * DH * 2;
+    if (g->dial == NULL) {
+        g->dial = heap_caps_malloc(bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+        if (g->dial == NULL) return; // остаётся рисование на лету (dial_draw)
+    }
+    const lv_image_dsc_t *topo = topo_bg_get();
+    if (topo) {
+        memcpy(g->dial, topo->data, bytes);
+    } else {
+        uint16_t bg = (uint16_t)(((COL_BG >> 8) & 0xF800) | ((COL_BG >> 5) & 0x07E0) | ((COL_BG >> 3) & 0x001F));
+        for (size_t i = 0; i < (size_t)DW * DH; i++) g->dial[i] = bg;
+    }
+
+    bake_ring(g->dial, g);
+    float step = (float)ARC_SWEEP / (LABELS - 1);
+    for (int i = 0; i < LABELS - 1; i++) {
+        for (int m = 1; m <= g->cfg.minor; m++) {
+            bake_tick(g->dial, ARC_START + i * step + step * m / (g->cfg.minor + 1), TICK_MIN_IN, TICK_MIN_OUT, COL_MINOR);
+        }
+    }
+    for (int i = 0; i < LABELS; i++) bake_tick(g->dial, ARC_START + i * step, TICK_MAJ_IN, TICK_MAJ_OUT, COL_TEXT);
+
+    // Подписи шкалы - через LVGL (их единицы), всего 4 вызова на буфер.
+    lv_obj_t *canvas = lv_canvas_create(lv_screen_active());
+    lv_canvas_set_buffer(canvas, g->dial, DW, DH, LV_COLOR_FORMAT_RGB565);
+    lv_layer_t layer;
+    lv_canvas_init_layer(canvas, &layer);
+    for (int i = 0; i < LABELS; i++) {
+        float deg = ARC_START + i * step;
+        char txt[12];
+        format_tick(g, g->cfg.min + (g->cfg.max - g->cfg.min) * i / (LABELS - 1), txt, sizeof txt);
+        float t = deg * (float)M_PI / 180.0f;
+        float x = CX + LABEL_R * cosf(t), y = CY + LABEL_R * sinf(t);
+        lv_draw_label_dsc_t ld;
+        lv_draw_label_dsc_init(&ld);
+        ld.color = lv_color_hex(COL_LABEL);
+        ld.font = &gauge_font_16;
+        ld.align = LV_TEXT_ALIGN_CENTER;
+        ld.text = txt;
+        ld.text_local = 1;
+        lv_area_t la = {(int32_t)x - 40, (int32_t)y - 10, (int32_t)x + 40, (int32_t)y + 10};
+        lv_draw_label(&layer, &ld, &la);
+    }
+    lv_canvas_finish_layer(canvas, &layer);
+    lv_obj_delete(canvas); // буфер остаётся нашим
+
+    g->dial_dsc.header.magic = LV_IMAGE_HEADER_MAGIC;
+    g->dial_dsc.header.cf = LV_COLOR_FORMAT_RGB565;
+    g->dial_dsc.header.w = DW;
+    g->dial_dsc.header.h = DH;
+    g->dial_dsc.header.stride = DW * 2;
+    g->dial_dsc.data_size = bytes;
+    g->dial_dsc.data = (const uint8_t *)g->dial;
+    g->baked = true;
+    lv_obj_set_style_bg_image_src(g->root, &g->dial_dsc, 0);
+    lv_obj_invalidate(g->root);
+}
+
+void gauge_view_prepare(gauge_view_t *g) {
+    if (g != NULL && !g->baked) bake_dial(g);
+}
+
 // Фон страницы одной отрисовкой (топография, кольцо с зонами, засечки, подписи
 // шкалы): отдельными объектами это съело бы десятки КБ кучи на каждую из страниц.
 static void dial_draw(lv_event_t *e) {
     gauge_view_t *g = lv_event_get_user_data(e);
+    if (g->baked) return; // всё уже в фоновой картинке
     lv_layer_t *layer = lv_event_get_layer(e);
     lv_area_t a;
     lv_obj_get_coords(lv_event_get_target_obj(e), &a);
@@ -317,5 +453,6 @@ void gauge_view_set_units(gauge_view_t *g, int temp_unit, int pressure_unit, int
     g->temp_unit = temp_unit;
     g->pressure_unit = pressure_unit;
     g->volume_unit = volume_unit;
+    if (g->baked) bake_dial(g); // подписи шкалы зависят от единиц
     refresh(g);
 }
